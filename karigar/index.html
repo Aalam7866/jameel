@@ -101,7 +101,7 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
 <div id="app"><p class="empty">…</p></div>
 <script type="module">
 // JAMEEL AL HINDAM worker app: /karigar/?k=TOKEN (link made in Admin → Workers). Cutting → Stitching → Hinge / Embroidery.
-import { kVars, kOpen, kStart, kDone, kFinish, kGiveBack, kWork, kPast, kDateFix, kReturn, PAST_KINDS } from '/js/jameel.js?v=50';
+import { kVars, kOpen, kStart, kDone, kFinish, kGiveBack, kWork, kPast, kDateFix, kReturn, PAST_KINDS } from '/js/jameel.js?v=51';
 import { db, workDay } from '/js/fb.js';
 import { getDocs, getDoc, setDoc, doc, collection, query, where, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -258,7 +258,9 @@ function draw() {
   const main = el('main', { class: 'wrap' }); app.appendChild(main);
   if (me.kinds.length > 1) main.appendChild(el('div', { class: 'kinds' }, me.kinds.map(k => el('button', { type: 'button', class: k === kind ? 'on' : '', text: kName(k), onclick: () => { kind = k; try { localStorage.setItem('k-kind-' + tok, k); } catch (e) { } found = null; open = null; lastForMe = -1; draw(); refresh(); } }))));
   const m0 = today().slice(0, 7), t0 = tally('month', m0), md = deds.filter(d => String(d.date).slice(0, 7) === m0);
-  const earn = t0.earn + bons.filter(d => String(d.date).slice(0, 7) === m0).reduce((a, d) => a + d.amount, 0), ded = md.reduce((a, d) => a + d.amount, 0) + pays.filter(d => String(d.date).slice(0, 7) === m0).reduce((a, d) => a + d.amount, 0);
+  // salary (set by the shop): basic a month + bonus for every piece over the target, instead of the piece rates
+  const PY = acct.pay || {}, onPay = PY.sal > 0 || PY.tgt > 0 || PY.bon > 0, extra = onPay ? Math.max(0, t0.pcs - (PY.tgt || 0)) : 0;
+  const earn = (onPay ? (PY.sal || 0) + extra * (PY.bon || 0) : t0.earn) + bons.filter(d => String(d.date).slice(0, 7) === m0).reduce((a, d) => a + d.amount, 0), ded = md.reduce((a, d) => a + d.amount, 0) + pays.filter(d => String(d.date).slice(0, 7) === m0).reduce((a, d) => a + d.amount, 0);
   if (me.kinds.length > 1) {
     // two kinds (e.g. Hinge + Embroidery): one box each, no total of both
     main.appendChild(el('div', { class: 'sum', style: 'grid-template-columns:repeat(' + me.kinds.length + ',minmax(0,1fr))' }, me.kinds.map(k => {
@@ -270,6 +272,14 @@ function draw() {
   main.appendChild(el('div', { class: 'sum' }, [el('div', null, [el('b', { text: String(t0.pcs) }), el('span', { text: L('قطع هذا الشهر', 'Pcs this month') })]),
     el('div', null, [el('b', { text: sar(earn) }), el('span', { text: L('الأجر', 'Earned') })]),
     el('div', null, [el('b', { style: 'color:var(--ok)', text: sar(Math.max(0, earn - ded)) }), el('span', { text: L('الباقي لك', 'Still to get') })])]));
+  if (onPay && me.kinds.length === 1) {   // the target: how far, the extra pieces and their bonus
+    const tg = PY.tgt || 0, pc = tg ? Math.min(100, Math.round(t0.pcs / tg * 100)) : 100;
+    main.appendChild(el('div', { class: 'card', style: 'padding:12px 14px;margin-bottom:12px;background:#fff8e6;border-color:#f1e2b8' }, [
+      el('div', { style: 'font-weight:700' }, ['💰 ' + L('الراتب', 'Salary') + ' ' + sar(PY.sal || 0) + (tg ? '  ·  🎯 ' + L('الهدف', 'Target') + ' ' + tg + ' ' + L('قطعة', 'pcs') : '') + (PY.bon ? '  ·  +' + sar(PY.bon) + ' ' + L('لكل قطعة زائدة', 'each extra pc') : '')]),
+      tg ? el('div', { style: 'height:10px;background:#efe6cc;border-radius:99px;margin:8px 0 6px;overflow:hidden' }, [el('div', { style: 'height:100%;border-radius:99px;width:' + pc + '%;background:' + (t0.pcs >= tg ? 'var(--ok)' : '#c9a227') })]) : null,
+      el('div', { class: 'small', style: 'font-weight:600' }, [t0.pcs + (tg ? ' / ' + tg : '') + ' ' + L('قطعة', 'pcs') +
+        (tg && t0.pcs < tg ? '  ·  ' + L('باقي للهدف ', 'to target: ') + (tg - t0.pcs) : '') + (extra ? '  ·  ' + extra + ' ' + L('زائدة', 'extra') + ' × ' + sar(PY.bon || 0) + ' = +' + sar(extra * (PY.bon || 0)) : '')])]));
+  }
   if (tab === 'add') drawAdd(main); else if (tab === 'work') drawWork(main); else drawDed(main);
   scrollTo(0, y);
 }

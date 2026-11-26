@@ -436,6 +436,8 @@ const entryOf = (x) => { const e = x.data(); return { id: x.id, kind: e.kind, o:
 // type 'bonus': his half of a piece he made with another tailor (that tailor has the same amount as a deduction)
 // type 'half': half a piece (two tailors made it together) – q +0.5 (his half; the other half still open) or −0.5 (he finished
 // the other half: the whole piece went to TailorShop under his name, the first tailor's half comes off it)
+// a worker's pay (Admin → Workers → Salary): basic salary a month, target pieces a month, bonus for every piece over the target
+const payOf = (xx) => ({ sal: Math.max(0, Number(xx && xx.sal) || 0), tgt: Math.max(0, Math.floor(Number(xx && xx.tgt) || 0)), bon: Math.max(0, Number(xx && xx.bon) || 0) });
 const dedOf = (x) => { const d = x.data(); return { id: x.id, type: ['paid', 'bonus', 'half'].includes(d.type) ? d.type : 'ded', amount: Number(d.amount) || 0, reason: d.reason || '', order: d.order || '', date: d.date || '', ptok: d.ptok || '', pid: d.pid || '', q: Number(d.q) || 0, kind: d.kind || '' }; };
 export async function kWork(token) {
   const w = await worker(token);
@@ -451,7 +453,7 @@ export async function kWork(token) {
   const pending = [], ded = [];
   e.forEach(x => pending.push(entryOf(x)));            // sent from the link, not in TailorShop yet
   if (d) d.forEach(x => ded.push(dedOf(x)));
-  return { pending, ded, fixes, rets, ...(await statsOf(a.exists() ? a.data() : w, w.token)) };
+  return { pending, ded, fixes, rets, pay: payOf(xx && xx.exists() ? xx.data() : {}), ...(await statsOf(a.exists() ? a.data() : w, w.token)) };
 }
 
 // ================================================================ online new-order page (?o=KEY)
@@ -831,7 +833,7 @@ async function aWorkersAll(key, pin, ym) {
     const kinds = String(v.kind || '').split(',').filter(Boolean);
     const emps = {}; kinds.forEach(k => { const n = empFor(v, k); if (typeof n === 'number' && n > 0) emps[k] = n; });
     return { token: w.token, src: w.src, name: v.name || '', kind: v.kind || '', emp: typeof v.emp === 'number' && v.emp > 0 ? v.emp : 0, emps,
-             linked: kinds.length > 0 && kinds.every(k => emps[k]) && (kinds.length === 1 || w.src === 'shop' || (v.emps && kinds.every(k => Number(v.emps[k]) > 0))), phone: xx.phone || '', active: xx.active !== false, hidden: xx.hidden === true,
+             linked: kinds.length > 0 && kinds.every(k => emps[k]) && (kinds.length === 1 || w.src === 'shop' || (v.emps && kinds.every(k => Number(v.emps[k]) > 0))), phone: xx.phone || '', active: xx.active !== false, hidden: xx.hidden === true, pay: payOf(xx),
              work, ded, ...(await statsOf(v, w.token)) };
   }));
   const rd = rt.exists() ? rt.data() : {};
@@ -865,6 +867,11 @@ async function aWorkerSave(key, pin, token, patch) {
   if (patch && patch.phone !== undefined) clean.phone = digits(patch.phone).slice(-12);
   if (patch && patch.active !== undefined) clean.active = !!patch.active;
   if (patch && patch.hidden !== undefined) clean.hidden = !!patch.hidden;
+  if (patch && patch.pay) {   // salary a month, target pieces a month, bonus a piece over the target (0 = none)
+    const sal = Math.round((Number(patch.pay.sal) || 0) * 100) / 100, tgt = Math.floor(Number(patch.pay.tgt) || 0), bon = Math.round((Number(patch.pay.bon) || 0) * 100) / 100;
+    if (sal < 0 || sal > 100000 || tgt < 0 || tgt > 10000 || bon < 0 || bon > 10000) return { ok: false, msg: 'قيمة غير صحيحة – value?' };
+    clean.sal = sal; clean.tgt = tgt; clean.bon = bon;
+  }
   // the work the worker does (role): on his link document; the admin page's own list follows
   if (patch && patch.kind !== undefined) {
     const VALID = ['CUT', 'STITCH', 'HINGE', 'MEASURE', 'EMBROIDERY'];

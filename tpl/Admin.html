@@ -232,6 +232,10 @@
   .wcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
   .wcard .winfo { flex: 1; } .wcard b { font-size: 16px; }
   .wlink { display: block; font-size: 12px; color: #9aa0ab; margin-top: 4px; word-break: break-all; cursor: pointer; }
+  .wpay { background: #fff8e6; border: 1px solid #f1e2b8; border-radius: 12px; padding: 10px 12px; margin: 4px 0 10px; font-size: 14px; }
+  .wpay-h span, .wpay-l span { color: var(--mute); font-size: 12.5px; } .wpay-l { font-size: 13.5px; margin-top: 6px; }
+  .wpay-bar { height: 8px; background: #efe6cc; border-radius: 99px; margin-top: 8px; overflow: hidden; } .wpay-bar i { display: block; height: 100%; border-radius: 99px; }
+  .wl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; } .wl input { display: block; width: 100%; margin-top: 4px; }
   .wadd { background: var(--soft); border: 1px solid #efeef2; border-radius: 12px; padding: 14px; margin-top: 10px; }
   .wadd input, .wadd select { margin-bottom: 8px; }
   .wkinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -2353,6 +2357,9 @@
         var t = esc(w.token), on = w.active, ded = 0, a = wAccount(w, WD.ym, rates), pcs = a.pcs, earn = a.earn;
         var dm = w.ded.filter(function (d) { return String(d.date).slice(0, 7) === WD.ym; }), paid = 0;
         var bon = 0; dm.forEach(function (d) { if (d.type === 'paid') paid += d.amount; else if (d.type === 'bonus') bon += d.amount; else if (d.type === 'half') { pcs += d.q; bon += (d.q < 0 ? -1 : 1) * d.amount; } else ded += d.amount; });
+        // salary: basic a month + bonus for every piece over the target (instead of the piece rates)
+        var P = w.pay || {}, onPay = P.sal > 0 || P.tgt > 0 || P.bon > 0, extra = onPay ? Math.max(0, pcs - (P.tgt || 0)) : 0, pieceEarn = earn;
+        if (onPay) earn = (P.sal || 0) + extra * (P.bon || 0);
         earn += bon;
         var work = a.lines;
         var h = '<div class="card wk' + (on ? '' : ' off') + '">' +
@@ -2362,10 +2369,19 @@
           (w.linked ? '' : '<div class="rate-err" style="margin:8px 0;text-align:right">⚠ غير مربوط بموظف في برنامج جميل – عمله لا يُحفظ<br>Not linked to a TailorShop employee – his work is not saved' +
             empSelects('le_' + t, w.kind, w.emps) +
             '<button class="go wide" style="margin-top:6px" onclick="linkEmp(\'' + t + '\')">ربط / Link</button></div>') +
-          '<div class="wsum"><div>' + pcs + (a.pend ? '<small style="display:block;font-size:11px;color:#9a5b00">⏳ ' + a.pend + '</small>' : '') + '<span>قطعة · pcs</span></div><div>' + sar(earn) + '<span>الأجر · earned</span></div>' +
+          '<div class="wsum"><div>' + pcs + (a.pend ? '<small style="display:block;font-size:11px;color:#9a5b00">⏳ ' + a.pend + '</small>' : '') + '<span>قطعة · pcs</span></div><div>' + sar(earn) + '<span>' + (onPay ? 'راتب + مكافأة · salary + bonus' : 'الأجر · earned') + '</span></div>' +
           '<div' + (ded ? ' style="color:#b3261e"' : '') + '>' + (ded ? '−' : '') + sar(ded) + '<span>الخصم</span></div>' +
           '<div' + (paid ? ' style="color:#1f4e8c"' : '') + '>' + (paid ? '−' : '') + sar(paid) + '<span>المدفوع · paid</span></div>' +
-          '<div style="color:#1a7f37">' + sar(Math.max(0, earn - ded - paid)) + '<span>المستحق</span></div></div>';
+          '<div style="color:#1a7f37">' + sar(Math.max(0, earn - ded - paid)) + '<span>المستحق</span></div></div>' +
+          (onPay ? (function () {
+            var tg = P.tgt || 0, pc = tg ? Math.min(100, Math.round(pcs / tg * 100)) : 100;
+            return '<div class="wpay"><div class="wpay-h"><b>💰 ' + sar(P.sal || 0) + '</b> <span>راتب أساسي · basic</span>' +
+              (tg ? ' · <b>🎯 ' + tg + '</b> <span>قطعة الهدف · target</span>' : '') + (P.bon ? ' · <b>+' + sar(P.bon) + '</b> <span>لكل قطعة زائدة · per extra pc</span>' : '') + '</div>' +
+              (tg ? '<div class="wpay-bar"><i style="width:' + pc + '%;background:' + (pcs >= tg ? '#1a7f37' : '#c9a227') + '"></i></div>' : '') +
+              '<div class="wpay-l">' + pcs + (tg ? ' / ' + tg : '') + ' قطعة · pcs' + (tg && pcs < tg ? ' · باقي للهدف ' + (tg - pcs) + ' – ' + (tg - pcs) + ' to target' : '') +
+              (extra ? ' · <b style="color:#1a7f37">' + extra + ' زائدة × ' + sar(P.bon || 0) + ' = +' + sar(extra * (P.bon || 0)) + '</b> (' + extra + ' extra)' : '') +
+              (pieceEarn ? ' · <span class="muted">بالقطعة كان ' + sar(pieceEarn) + ' – by piece rates ' + sar(pieceEarn) + '</span>' : '') + '</div></div>';
+          })() : '');
         if (work.length) h += '<details' + (WOPEN['w' + w.token] ? ' open' : '') + ' ontoggle="WOPEN[\'w' + t + '\']=this.open"><summary>عمل هذا الشهر / this month (' + work.length + ')</summary>' +
           work.slice(0, 200).map(function (e) {
             return '<div class="wrow"><span>' + esc(day(e.d)) + ' · #' + esc(e.o) + ' · ' + (WKINDS[e.kind] || esc(e.kind)) + ' · ' + e.q + (e.fit ? ' (بروفة)' : '') + '</span>' +
@@ -2392,6 +2408,12 @@
             return '<label><input type="checkbox" value="' + k + '"' + (String(w.kind).split(',').indexOf(k) >= 0 ? ' checked' : '') + '> ' + WKINDS[k] + '</label>';
           }).join('') + '</div>' + (w.src === 'shop' ? '<div class="muted" style="font-size:13px;margin-bottom:6px">من المحل: غيّره في برنامج جميل أيضاً، وإلا يرجع عند تعديل العامل هناك – shop worker: change it in TailorShop too</div>' : '') +
           '<button class="go wide" onclick="saveRole(\'' + t + '\')">حفظ العمل / Save role</button></div>';
+        h += '<div id="wsal_' + t + '" class="wadd" style="display:none">' +
+          '<label class="wl">الراتب الأساسي في الشهر / Basic salary a month (SAR)<input id="ps_' + t + '" type="number" inputmode="decimal" min="0" step="1" value="' + ((w.pay && w.pay.sal) || '') + '" placeholder="0"></label>' +
+          '<label class="wl">القطع المطلوبة في الشهر / Target pieces a month<input id="pt_' + t + '" type="number" inputmode="numeric" min="0" step="1" value="' + ((w.pay && w.pay.tgt) || '') + '" placeholder="0"></label>' +
+          '<label class="wl">مكافأة كل قطعة زائدة / Bonus for each extra piece (SAR)<input id="pb_' + t + '" type="number" inputmode="decimal" min="0" step="0.5" value="' + ((w.pay && w.pay.bon) || '') + '" placeholder="0"></label>' +
+          '<div class="muted" style="font-size:12.5px;margin:2px 0 6px">الأجر = الراتب + (القطع − الهدف) × المكافأة. اتركها 0 للأجر بالقطعة · Pay = salary + (pcs − target) × bonus. All 0 = piece rates.</div>' +
+          '<button class="go wide" onclick="savePay(\'' + t + '\')">حفظ الراتب / Save salary</button><div id="psm_' + t + '"></div></div>';
         h += '<div id="wph_' + t + '" class="wadd" style="display:none"><input id="pv_' + t + '" inputmode="tel" placeholder="05xxxxxxxx" value="' + esc(w.phone) + '" style="direction:ltr;text-align:right">' +
           '<button class="go wide" onclick="savePhone(\'' + t + '\')">حفظ الجوال / Save mobile</button></div>';
         h += '<div class="wbtns">' +
@@ -2400,6 +2422,7 @@
           '<a class="sec btnl" href="' + esc(wLink(w)) + '" target="_blank" rel="noopener">↗ فتح / Open</a>' +
           '<button class="sec" onclick="wToggle(\'wph_' + t + '\')">📞 الجوال / Mobile</button>' +
           '<button class="sec" onclick="wToggle(\'wrole_' + t + '\')">✏️ العمل / Role</button>' +
+          '<button class="sec" style="color:#8a5a00" onclick="wToggle(\'wsal_' + t + '\')">💰 الراتب والهدف / Salary &amp; target</button>' +
           '<button class="sec" style="color:#b3261e" onclick="wToggle(\'wded_' + t + '\')">− خصم / Deduct</button>' +
           '<button class="sec" style="color:#1f4e8c" onclick="wToggle(\'wpay_' + t + '\')">💵 دفعة / Paid</button>' +
           (on ? '<button class="bad" onclick="setActive(\'' + t + '\', false)">🚫 إيقاف / Block</button>'
@@ -2479,6 +2502,7 @@
       wSave(t, { kind: kinds.join(',') });
     }
     function savePhone(t) { wSave(t, { phone: $('pv_' + t).value }); }
+    function savePay(t) { $('psm_' + t).innerHTML = '<div class="muted">…</div>'; wSave(t, { pay: { sal: $('ps_' + t).value, tgt: $('pt_' + t).value, bon: $('pb_' + t).value } }); }
     function setActive(t, on) {
       if (!on && !confirm('إيقاف هذا العامل؟ رابطه يتوقف فوراً – Block? The link stops at once.')) return;
       wSave(t, { active: on });
