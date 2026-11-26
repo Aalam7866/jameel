@@ -220,7 +220,8 @@ async function board(w) {
   if (ws) ws.forEach(x => {
     const d = x.data(), k = d.kind + ':' + d.o;
     wip[k] = (wip[k] || 0) + Number(d.q || 0) + (d.fit ? 1 : 0) + (d.half ? 0.5 : 0);
-    if (d.token === w.token) mine.push({ id: x.id, kind: d.kind, o: d.o, q: Number(d.q || 0) + (d.half ? 0.5 : 0), half: !!d.half, fit: !!d.fit, at: d.at && d.at.toMillis ? d.at.toMillis() : 0 });
+    if (d.token === w.token) mine.push({ id: x.id, kind: d.kind, o: d.o, q: Number(d.q || 0) + (d.half ? 0.5 : 0), half: !!d.half, fit: !!d.fit, at: d.at && d.at.toMillis ? d.at.toMillis() : 0,
+      ss: Number(d.ss) || 0, sw: Number(d.sw) || 0 });
   });
   const pend = {};
   for (const e of sp.pend) { const k = e.kind + ':' + e.o; pend[k] = (pend[k] || 0) + Number(e.q); }
@@ -256,7 +257,16 @@ export async function kOpen(token, kind) {
   try { (await getDocs(query(collection(db, 'wk', w.token, 'e'), where('st', '==', 'new')))).forEach(x => { const e = x.data(); if (e.kind === kind) wait.push({ o: Number(e.o), q: Number(e.q || 0) + (e.fit ? 1 : 0) }); }); } catch (e) { }
   return { kind, list, mine: b.mine.filter(x => x.kind === kind), wait };
 }
-export async function kStart(token, kind, order, qty, fit) {
+// a tailor's summer / winter thobes of an order (jsew/{order} {s, w}): what tailors took (Start), less what they gave back
+async function addSew(o, ds, dw) {
+  if (!(ds || dw)) return;
+  const ref = doc(db, 'jsew', String(o));
+  let d = {}; try { const x = await getDoc(ref); if (x.exists()) d = x.data(); } catch (e) { }
+  const v = { s: Math.max(0, Math.min(999, (Number(d.s) || 0) + ds)), w: Math.max(0, Math.min(999, (Number(d.w) || 0) + dw)), at: serverTimestamp() };
+  try { await setDoc(ref, v); } catch (e) { }
+}
+// season {s, w}: the tailor chose summer / winter thobes (their sum = qty) – kept on his work in progress and in jsew
+export async function kStart(token, kind, order, qty, fit, season) {
   const w = await worker(token);
   if (!w) return { ok: false, msg: 'الرابط غير صالح – Link not valid' };
   kind = activeKindOf(w, kind);
@@ -269,7 +279,10 @@ export async function kStart(token, kind, order, qty, fit) {
   const need = half ? 0.5 : q + (fit ? 1 : 0);
   if (q < 0 || need < 0.5) return { ok: false, msg: 'العدد؟ – qty?' };
   if (need > a.avail) return { ok: false, msg: 'طلب ' + o + ': المتاح ' + a.avail + ' فقط – only ' + a.avail + ' pcs free' };
-  await addDoc(collection(db, 'jwip'), { token, name: w.name, kind, o: Number(o), q, fit: fit ? 1 : 0, half: half ? 1 : 0, s: w.s || '', at: serverTimestamp() });
+  const ss = !half && season ? Math.max(0, Math.floor(Number(season.s) || 0)) : 0, sw = !half && season ? Math.max(0, Math.floor(Number(season.w) || 0)) : 0;
+  const sea = ss + sw > 0 && ss + sw <= q;
+  await addDoc(collection(db, 'jwip'), { token, name: w.name, kind, o: Number(o), q, fit: fit ? 1 : 0, half: half ? 1 : 0, s: w.s || '', at: serverTimestamp(), ...(sea ? { ss, sw } : {}) });
+  if (sea) await addSew(o, ss, sw);
   return { ok: true };
 }
 // cutting: no start – straight to the shop PC (as before)
@@ -378,7 +391,11 @@ export async function kGiveBack(token, id) {
   const w = await worker(token);
   if (!w) return { ok: false };
   const ref = doc(db, 'jwip', String(id)), s = await getDoc(ref);
-  if (s.exists() && s.data().token === w.token) await deleteDoc(ref);
+  if (s.exists() && s.data().token === w.token) {
+    const x = s.data();
+    await deleteDoc(ref);
+    if (Number(x.ss) || Number(x.sw)) await addSew(x.o, -(Number(x.ss) || 0), -(Number(x.sw) || 0));   // his summer / winter back
+  }
   return { ok: true };
 }
 // TailorShop's own account of a worker (all his work: typed in the shop + imported from the links), sent by the shop PC:

@@ -101,7 +101,7 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
 <div id="app"><p class="empty">…</p></div>
 <script type="module">
 // JAMEEL AL HINDAM worker app: /karigar/?k=TOKEN (link made in Admin → Workers). Cutting → Stitching → Hinge / Embroidery.
-import { kVars, kOpen, kStart, kDone, kFinish, kGiveBack, kWork, kPast, kDateFix, kReturn, PAST_KINDS } from '/js/jameel.js?v=49';
+import { kVars, kOpen, kStart, kDone, kFinish, kGiveBack, kWork, kPast, kDateFix, kReturn, PAST_KINDS } from '/js/jameel.js?v=50';
 import { db, workDay } from '/js/fb.js';
 import { getDocs, getDoc, setDoc, doc, collection, query, where, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
@@ -184,15 +184,23 @@ async function loadOrders() {   // customer name + delivery date from the shop d
     const c = await getDocs(query(collection(db, 'jcut'), where('at', '>=', new Date(Date.now() - 150 * 864e5)))), k = {};
     c.forEach(x => { const d = x.data(); k[x.id] = [Number(d.s) || 0, Number(d.w) || 0]; });
     CUTSW = k;
+    if (me.kinds.includes('STITCH')) {
+      const t = await getDocs(query(collection(db, 'jsew'), where('at', '>=', new Date(Date.now() - 150 * 864e5)))), j = {};
+      t.forEach(x => { const d = x.data(); j[x.id] = [Number(d.s) || 0, Number(d.w) || 0]; });
+      SEWSW = j;
+    }
   } catch (e) { }
   try { const p = await getDoc(doc(db, 'sys', 'prio')); const o = p.exists() ? String(p.data().o || '') : ''; PRIO = {}; o.split(',').forEach((k, i) => { if (k) PRIO[k] = i; }); } catch (e) { }
 }
-let SEASON = {}, CUTSW = {}, doneMsg = '';   // order → [summer, winter] thobes · what is cut of each (jcut/{order}) – cutting master and tailors
+let SEASON = {}, CUTSW = {}, SEWSW = {}, doneMsg = '';   // SEWSW: summer / winter thobes tailors took (jsew/{order})
+   // order → [summer, winter] thobes · what is cut of each (jcut/{order}) – cutting master and tailors
 function seasonLine(o) {
   const v = (kind === 'CUT' || kind === 'STITCH') && SEASON[String(o)]; if (!v || !(v[0] + v[1])) return null;
-  const c = CUTSW[String(o)] || [0, 0];
-  const pill = (cls, ic, ar, en, n, d) => n ? el('span', { class: cls + (d >= n ? ' dn' : ''), text: ic + ' ' + L(ar, en) + ' ' + n + (d ? ' · ✂ ' + Math.min(d, n) + '/' + n + (d >= n ? ' ✔' : '') : '') }) : null;
-  return el('div', { class: 'swl' }, [pill('s', '☀️', 'صيفي', 'Summer', v[0], c[0]), pill('w', '❄️', 'شتوي', 'Winter', v[1], c[1])]);
+  const c = CUTSW[String(o)] || [0, 0], t = kind === 'STITCH' ? SEWSW[String(o)] || [0, 0] : [0, 0];
+  // cut ✂ x/y (✔ all cut); on the tailors' page also taken to stitch 🧵 x/y (✔ all taken)
+  const pill = (cls, ic, ar, en, n, d, sw) => n ? el('span', { class: cls + ((kind === 'STITCH' ? sw : d) >= n ? ' dn' : ''), text: ic + ' ' + L(ar, en) + ' ' + n +
+    (d ? ' · ✂ ' + Math.min(d, n) + '/' + n + (kind !== 'STITCH' && d >= n ? ' ✔' : '') : '') + (sw ? ' · 🧵 ' + Math.min(sw, n) + '/' + n + (sw >= n ? ' ✔' : '') : '') }) : null;
+  return el('div', { class: 'swl' }, [pill('s', '☀️', 'صيفي', 'Summer', v[0], c[0], t[0]), pill('w', '❄️', 'شتوي', 'Winter', v[1], c[1], t[1])]);
 }
 async function addCut(o, ns, nw) {   // after "Cutting done": how many summer / winter thobes of the order are cut
   if (!(ns + nw)) return;
@@ -359,10 +367,20 @@ function drawFound(main) {
   let pcs = Math.floor(a.avail), fit = false;
   const cnt = el('b', { class: 'num', text: String(pcs) }), money = el('div', { class: 'small', style: 'font-weight:600;margin-top:6px' });
   // cutting master, order with summer / winter thobes: how many of each he cut now (the pieces = both together)
-  const SV = kind === 'CUT' && SEASON[String(a.o)], CV = CUTSW[String(a.o)] || [0, 0];
-  const lS = SV ? Math.max(0, SV[0] - CV[0]) : 0, lW = SV ? Math.max(0, SV[1] - CV[1]) : 0, bySeason = !!SV && lS + lW > 0;
+  // tailor: which thobes he takes – summer or winter (what is cut of each, less what other tailors took; nothing cut known: the order's own)
+  const SEW = kind === 'STITCH';
+  const SV = (kind === 'CUT' || SEW) && SEASON[String(a.o)], CV = CUTSW[String(a.o)] || [0, 0], TV = SEWSW[String(a.o)] || [0, 0];
+  const base = SEW ? (CUTSW[String(a.o)] ? CV : SV || [0, 0]) : null;
+  const lS = !SV ? 0 : SEW ? Math.max(0, Math.min(SV[0], base[0]) - TV[0]) : Math.max(0, SV[0] - CV[0]);
+  const lW = !SV ? 0 : SEW ? Math.max(0, Math.min(SV[1], base[1]) - TV[1]) : Math.max(0, SV[1] - CV[1]);
+  const bySeason = !!SV && lS + lW > 0 && Math.floor(a.avail) > 0;
   let ns = 0, nw = 0, cS = null, cW = null;
-  if (bySeason) { ns = Math.min(lS, Math.floor(a.avail)); nw = Math.min(lW, Math.floor(a.avail) - ns); pcs = ns + nw; cS = el('b', { class: 'num', text: String(ns) }); cW = el('b', { class: 'num', text: String(nw) }); }
+  if (bySeason) {
+    const A = Math.floor(a.avail);
+    if (SEW) { if (lS) ns = Math.min(lS, A); else nw = Math.min(lW, A); }   // a tailor: one season at first (summer, else winter)
+    else { ns = Math.min(lS, A); nw = Math.min(lW, A - ns); }
+    pcs = ns + nw; cS = el('b', { class: 'num', text: String(ns) }); cW = el('b', { class: 'num', text: String(nw) });
+  }
   const upd = () => { cnt.textContent = half ? '½' : String(pcs); if (bySeason) { cS.textContent = String(ns); cW.textContent = String(nw); }
     const n = half ? 0.5 : pcs + (fit ? 1 : 0); money.textContent = rate(kind) ? sar(rate(kind)) + ' × ' + n + ' = ' + sar(rate(kind) * n) : L('السعر لم يحدد بعد – يحدده المحل', 'Rate not set yet – the shop will set it'); };
   const g = el('div', { class: 'g' });
@@ -370,7 +388,13 @@ function drawFound(main) {
     const row = (cls, ic, ar, en, cEl, get, set, left) => el('div', { class: 'sstep ' + cls }, [el('span', { class: 't', text: ic + ' ' + L(ar, en) }),
       el('button', { class: 'btn sm line', type: 'button', text: '−', onclick: () => { if (get() > 0) { set(get() - 1); pcs = ns + nw; upd(); } } }), cEl,
       el('button', { class: 'btn sm line', type: 'button', text: '+', onclick: () => { if (get() < left && pcs + (fit ? 1 : 0) < a.avail) { set(get() + 1); pcs = ns + nw; upd(); } } }), el('span', { class: 'small muted', text: '/ ' + left })]);
-    g.appendChild(el('div', { class: 'small', style: 'font-weight:700;margin-bottom:4px', text: L('ماذا قصصت؟', 'What did you cut?') }));
+    g.appendChild(el('div', { class: 'small', style: 'font-weight:700;margin-bottom:4px', text: SEW ? L('ماذا ستخيط؟', 'What will you stitch?') : L('ماذا قصصت؟', 'What did you cut?') }));
+    if (SEW && lS && lW) {   // one tap: summer only / winter only
+      const A = () => Math.max(0, Math.floor(a.avail) - (fit ? 1 : 0));
+      g.appendChild(el('div', { class: 'swl', style: 'margin:0 0 6px' }, [
+        el('button', { class: 'btn sm line', type: 'button', text: '☀️ ' + L('صيفي فقط', 'Summer only'), onclick: () => { ns = Math.min(lS, A()); nw = 0; pcs = ns + nw; upd(); } }),
+        el('button', { class: 'btn sm line', type: 'button', text: '❄️ ' + L('شتوي فقط', 'Winter only'), onclick: () => { nw = Math.min(lW, A()); ns = 0; pcs = ns + nw; upd(); } })]));
+    }
     if (lS) g.appendChild(row('s', '☀️', 'صيفي', 'Summer', cS, () => ns, v => { ns = v; }, lS));
     if (lW) g.appendChild(row('w', '❄️', 'شتوي', 'Winter', cW, () => nw, v => { nw = v; }, lW));
     g.appendChild(el('div', { class: 'stepper', style: 'margin-top:6px' }, [el('span', { text: L('المجموع:', 'Total:') }), cnt, el('span', { class: 'small muted', text: '/ ' + a.avail })]));
@@ -394,10 +418,11 @@ function drawFound(main) {
   }
   g.appendChild(money);
   const go = async (btn) => {
-    if (!half && pcs + (fit ? 1 : 0) < 1) { msg.textContent = L('العدد؟', 'How many?'); msg.className = 'msg err'; return; }
+    if (!half && pcs + (fit ? 1 : 0) < 1) { msg.textContent = bySeason ? L('اختر صيفي أو شتوي', 'Choose summer or winter') : L('العدد؟', 'How many?'); msg.className = 'msg err'; return; }
     btn.disabled = true; msg.textContent = '…'; msg.className = 'msg';
     try {
-      const r = kind === 'CUT' ? await withPin(p => kDone(tok, kind, a.o, pcs, fit, p)) : await kStart(tok, kind, a.o, half ? 0.5 : pcs, fit);
+      const r = kind === 'CUT' ? await withPin(p => kDone(tok, kind, a.o, pcs, fit, p))
+        : await kStart(tok, kind, a.o, half ? 0.5 : pcs, fit, SEW && bySeason && !half ? { s: ns, w: nw } : null);
       if (!r.ok) { btn.disabled = false; msg.textContent = r.msg || ''; msg.className = 'msg err'; return; }
       if (kind === 'CUT') {   // what was added: shown on the list
         if (bySeason) await addCut(a.o, ns, nw);
@@ -405,6 +430,7 @@ function drawFound(main) {
           (fit ? ' + ' + L('بروفة', 'fitting') : '') + ' – ' + L('أُضيف إلى حسابك', 'added to your account');
         setTimeout(() => { doneMsg = ''; }, 120000);
       }
+      if (SEW && bySeason && !half) { const k = String(a.o), v = SEWSW[k] || [0, 0]; SEWSW[k] = [v[0] + ns, v[1] + nw]; }
       chime(); found = null; findMsg = ''; await refresh(); if (kind === 'CUT') refreshWork(); scrollTo(0, 0);
     } catch (e) { btn.disabled = false; msg.textContent = L('لم يتم: ', 'Failed: ') + (e.message || e); msg.className = 'msg err'; }
   };
@@ -427,7 +453,9 @@ function drawMine(main) {
   mine.slice().sort((x, y) => (dueOf(x.o) || '9999').localeCompare(dueOf(y.o) || '9999')).forEach(w => {
     const due = dueOf(w.o), late = due && due < today(), n = w.q + (w.fit ? 1 : 0), m = el('p', { class: 'msg' });
     box.appendChild(el('div', { class: 'g' }, [el('div', { class: 'top' }, [el('span', { class: 'num', text: '#' + w.o }), due ? el('span', { class: 'due' + (late ? ' late' : ''), text: dmy(due) }) : null]),
-      seasonLine(w.o), el('div', { style: 'font-weight:600;margin-top:4px', text: [orderLine(w.o), (w.half ? '½' : n) + ' ' + L('قطعة', 'pcs') + (w.half ? ' 🤝' : '') + (w.fit ? ' (' + L('مع البروفة', 'with fitting') + ')' : ''), rate(w.kind) ? sar(rate(w.kind) * n) : ''].filter(Boolean).join(' · ') }),
+      seasonLine(w.o), w.ss || w.sw ? el('div', { class: 'swl' }, [el('span', { class: 'small', style: 'font-weight:700;align-self:center', text: '🧵 ' + L('عملي:', 'Mine:') }),
+        w.ss ? el('span', { class: 's dn', text: '☀️ ' + L('صيفي', 'Summer') + ' ' + w.ss }) : null, w.sw ? el('span', { class: 'w dn', text: '❄️ ' + L('شتوي', 'Winter') + ' ' + w.sw }) : null]) : null,
+      el('div', { style: 'font-weight:600;margin-top:4px', text: [orderLine(w.o), (w.half ? '½' : n) + ' ' + L('قطعة', 'pcs') + (w.half ? ' 🤝' : '') + (w.fit ? ' (' + L('مع البروفة', 'with fitting') + ')' : ''), rate(w.kind) ? sar(rate(w.kind) * n) : ''].filter(Boolean).join(' · ') }),
       el('div', { class: 'row', style: 'margin-top:8px' }, [
         el('button', { class: 'btn ok grow', type: 'button', text: '✓ ' + L('انتهى العمل – أضف إلى حسابي', 'Finished – add to my account'), onclick: async (e) => {
           if (!confirm(L('انتهى عمل ' + n + ' قطعة في الطلب ' + w.o + '؟', 'Finished ' + n + ' pcs of order ' + w.o + '?'))) return;
@@ -437,7 +465,9 @@ function drawMine(main) {
         } }),
         el('button', { class: 'btn line sm', type: 'button', text: L('إرجاع', 'Give back'), onclick: async () => {
           if (!confirm(L('إرجاع هذا العمل؟ يستطيع عامل آخر أخذه.', 'Give this work back? Another worker can take it.'))) return;
-          await kGiveBack(tok, w.id); refresh();
+          await kGiveBack(tok, w.id);
+          if (w.ss || w.sw) { const k = String(w.o), v = SEWSW[k] || [0, 0]; SEWSW[k] = [Math.max(0, v[0] - w.ss), Math.max(0, v[1] - w.sw)]; }
+          refresh();
         } })]), m]));
   });
   main.appendChild(box);

@@ -76,6 +76,13 @@ service cloud.firestore {
         && request.resource.data.s is int && request.resource.data.s >= 0 && request.resource.data.s <= 999
         && request.resource.data.w is int && request.resource.data.w >= 0 && request.resource.data.w <= 999 && request.resource.data.at == request.time;
     }
+    // tailors: how many summer / winter thobes of an order they took to stitch (worker app, "Start" – less "Give back")
+    match /jsew/{id} {
+      allow read: if true;
+      allow create, update: if id.matches('^[0-9]{1,9}$') && request.resource.data.keys().hasOnly(['s', 'w', 'at'])
+        && request.resource.data.s is int && request.resource.data.s >= 0 && request.resource.data.s <= 999
+        && request.resource.data.w is int && request.resource.data.w >= 0 && request.resource.data.w <= 999 && request.resource.data.at == request.time;
+    }
     // finished work not taken by TailorShop yet (opens the next work while the shop PC is off)
     match /jdone/{id} { allow read, write: if true; }
     // how long a piece of work took (worker app: Start → Finish, duty hours only) – Admin → Work log
