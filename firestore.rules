@@ -177,12 +177,13 @@ service cloud.firestore {
         && request.resource.data.o is string && request.resource.data.o.size() <= 6000 && request.resource.data.at == request.time;
       // Admin → Rates: the workshop capacity (the shop PC puts it into JAMEEL's settings, then writes it back as src 'pc')
       allow create, update: if id == 'capacity' && request.resource.data.src == 'web' && request.resource.data.at == request.time
-        && request.resource.data.keys().hasOnly(['DailyCapacity', 'MarginDays', 'DayOff', 'DeliveryDays', 'DueSoonDays', 'src', 'at'])
+        && request.resource.data.keys().hasOnly(['DailyCapacity', 'MarginDays', 'DayOff', 'DayOffType', 'DeliveryDays', 'DueSoonDays', 'src', 'at'])
         && request.resource.data.DailyCapacity is string && request.resource.data.DailyCapacity.size() <= 3
         && request.resource.data.MarginDays is string && request.resource.data.MarginDays.size() <= 3
         && request.resource.data.DeliveryDays is string && request.resource.data.DeliveryDays.size() <= 3
         && request.resource.data.DueSoonDays is string && request.resource.data.DueSoonDays.size() <= 3
-        && request.resource.data.DayOff in ['None', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+        && request.resource.data.DayOff in ['None', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+        && (!('DayOffType' in request.resource.data) || request.resource.data.DayOffType in ['Full day', 'Half day']);
     }
     match /jobs/{id} {
       allow read: if true;

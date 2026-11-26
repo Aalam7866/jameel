@@ -1008,8 +1008,9 @@ async function aSetRates(key, pin, rates) {
 // ================================================================ admin: workshop capacity (JAMEEL → Settings → Capacity)
 // sys/capacity: the PC (ShopSync) publishes JAMEEL's values (src "pc"); a change here is written with src "web" and the
 // PC puts it into JAMEEL's settings, then publishes it back (src "pc" = applied).
-const CAP_KEYS = ['DailyCapacity', 'MarginDays', 'DayOff', 'DeliveryDays', 'DueSoonDays'];
+const CAP_KEYS = ['DailyCapacity', 'MarginDays', 'DayOff', 'DayOffType', 'DeliveryDays', 'DueSoonDays'];
 const CAP_DAYS = ['None', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const CAP_TYPES = ['Full day', 'Half day'];   // the day off: no work at all, or a half working day (half the capacity)
 async function aCapacity(key, pin) {
   const r = await root('ak', key, pin);
   if (!r) return null;
@@ -1029,6 +1030,12 @@ async function aSetCapacity(key, pin, v) {
       const dd = String(v[k] || 'None');
       if (!CAP_DAYS.includes(dd)) return { ok: false, msg: 'يوم الإجازة غير صحيح – invalid day off' };
       clean[k] = dd;
+      continue;
+    }
+    if (k === 'DayOffType') {
+      const ty = String(v[k] || 'Full day');
+      if (!CAP_TYPES.includes(ty)) return { ok: false, msg: 'نوع الإجازة غير صحيح – invalid day off type' };
+      clean[k] = ty;
       continue;
     }
     const n = Number(v[k]);

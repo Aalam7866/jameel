@@ -222,6 +222,7 @@
   .rate-row { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #efeef2; padding: 10px 2px; }
   .rate-row label { flex: 1; font-weight: 600; font-size: 15px; white-space: nowrap; }
   .rate-row input { width: 130px; flex: none; font-size: 20px; font-weight: 600; text-align: center; }
+  @media (max-width: 600px) { .rate-row label { white-space: normal; min-width: 0; } .rate-row input { width: 96px; } }
   .rate-ok { background: var(--okbg); color: var(--ok); border-radius: 10px; padding: 10px; margin-top: 8px; font-weight: 600; text-align: center; }
   .rate-err { background: var(--badbg); color: var(--bad); border-radius: 10px; padding: 10px; margin-top: 8px; font-weight: 600; text-align: center; }
   /* workers */
@@ -661,10 +662,12 @@
         <div id="capBody" style="display:none">
           <div class="rate-row"><label>🧵 ثياب في اليوم / Thobes per day<br><small class="muted">0 = إيقاف · off</small></label><input id="cDailyCapacity" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
           <div class="rate-row"><label>➕ أيام إضافية بعد الجاهزية / Margin days</label><input id="cMarginDays" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
-          <div class="rate-row"><label>📅 يوم الإجازة / Day off</label><select id="cDayOff" style="width:170px;flex:none;font-size:16px;font-weight:600">
+          <div class="rate-row"><label>📅 يوم الإجازة / Day off</label><select id="cDayOff" onchange="capType(CAPT)" style="width:170px;flex:none;font-size:16px;font-weight:600">
             <option value="None">— لا يوجد · None</option><option value="Saturday">السبت · Saturday</option><option value="Sunday">الأحد · Sunday</option>
             <option value="Monday">الاثنين · Monday</option><option value="Tuesday">الثلاثاء · Tuesday</option><option value="Wednesday">الأربعاء · Wednesday</option>
             <option value="Thursday">الخميس · Thursday</option><option value="Friday">الجمعة · Friday</option></select></div>
+          <div class="rate-row" id="cOffRow"><label>🌓 الإجازة / Off day<br><small class="muted">نصف = نصف الثياب · half the thobes</small></label>
+            <div class="seg" id="cOffSeg" style="width:190px;flex:none"><button type="button" data-v="Full day" onclick="capType(this.dataset.v)" style="padding:8px 4px;line-height:1.2">⛔ كامل<br><small>Full day</small></button><button type="button" data-v="Half day" onclick="capType(this.dataset.v)" style="padding:8px 4px;line-height:1.2">🌓 نصف<br><small>Half day</small></button></div></div>
           <div class="rate-row"><label>🗓️ أيام التسليم إذا كانت الطاقة 0 / Delivery days (capacity off)</label><input id="cDeliveryDays" type="number" inputmode="numeric" min="0" step="1" placeholder="15"></div>
           <div class="rate-row"><label>⏰ تنبيه "قريب التسليم" خلال أيام / Due-soon alert days</label><input id="cDueSoonDays" type="number" inputmode="numeric" min="0" step="1" placeholder="2"></div>
           <div id="capState" class="muted" style="margin-top:6px"></div>
@@ -2205,7 +2208,13 @@
     });
 
     // ---- capacity (JAMEEL → Settings → Capacity, through the shop PC) ----
-    var CAP_KEYS = ['DailyCapacity', 'MarginDays', 'DayOff', 'DeliveryDays', 'DueSoonDays'], CAPV = null, capPoll = null;
+    var CAP_KEYS = ['DailyCapacity', 'MarginDays', 'DayOff', 'DayOffType', 'DeliveryDays', 'DueSoonDays'], CAPV = null, capPoll = null, CAPT = 'Full day';
+    // the day off: a full day (no work, no delivery) or a half working day (half the capacity, rounded up)
+    function capType(v) {
+      CAPT = /^half/i.test(v || '') ? 'Half day' : 'Full day';
+      document.querySelectorAll('#cOffSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === CAPT); });
+      $('cOffRow').style.display = $('cDayOff').value === 'None' ? 'none' : '';
+    }
     var DAYN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     var DAYAR = { Sunday: 'الأحد', Monday: 'الاثنين', Tuesday: 'الثلاثاء', Wednesday: 'الأربعاء', Thursday: 'الخميس', Friday: 'الجمعة', Saturday: 'السبت' };
     function capState(r) {
@@ -2221,7 +2230,8 @@
         $('capBody').style.display = '';
         if (!quiet || r.src === 'pc') {
           CAPV = r.have ? r.v : null;
-          CAP_KEYS.forEach(function (k) { var v = r.have ? r.v[k] : ''; if (k === 'DayOff') $('cDayOff').value = /^(sat|sun|mon|tue|wed|thu|fri)/i.test(v) ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : 'None'; else $('c' + k).value = v; });
+          CAP_KEYS.forEach(function (k) { var v = r.have ? r.v[k] : ''; if (k === 'DayOff') $('cDayOff').value = /^(sat|sun|mon|tue|wed|thu|fri)/i.test(v) ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : 'None'; else if (k === 'DayOffType') capType(v); else $('c' + k).value = v; });
+          capType(CAPT);
         }
         $('capState').innerHTML = capState(r);
         if (r.src !== 'web' && capPoll) { clearInterval(capPoll); capPoll = null; }
@@ -2230,7 +2240,7 @@
     }
     function saveCap() {
       var v = {};
-      CAP_KEYS.forEach(function (k) { v[k] = k === 'DayOff' ? $('cDayOff').value : Number($('c' + k).value || 0); });
+      CAP_KEYS.forEach(function (k) { v[k] = k === 'DayOff' ? $('cDayOff').value : k === 'DayOffType' ? CAPT : Number($('c' + k).value || 0); });
       $('capSave').disabled = true;
       $('capMsg').innerHTML = '<div class="muted" style="margin-top:8px">جاري الحفظ…</div>';
       google.script.run.withSuccessHandler(function (r) {
@@ -2252,20 +2262,23 @@
       var t = $('capPlan'), cap = CAPV ? Number(CAPV.DailyCapacity) || 0 : 0;
       if (!cap) { t.innerHTML = '<tr><td class="muted">الطاقة 0 = متوقفة، التسليم بعد ' + esc(CAPV ? CAPV.DeliveryDays : '') + ' يوم – capacity off</td></tr>'; return; }
       var off = CAPV.DayOff && CAPV.DayOff !== 'None' ? CAPV.DayOff.slice(0, 3).toLowerCase() : '';
-      var isOff = function (d) { return off && DAYN[d.getUTCDay()].slice(0, 3).toLowerCase() === off; };
+      var half = /^half/i.test(CAPV.DayOffType || ''), hcap = Math.ceil(cap / 2);
+      var isDay = function (d) { return off && DAYN[d.getUTCDay()].slice(0, 3).toLowerCase() === off; };
+      var isOff = function (d) { return !half && isDay(d); };          // full day off: skipped
+      var capOf = function (d) { return half && isDay(d) ? hcap : cap; }; // half day off: half the thobes
       var q = ALL.filter(function (r) { var p = Number(r[5]) || 0; return (Number(r[12]) || 0) < p && (Number(r[7]) || 0) < p; })
         .map(function (r) { return { no: r[0], todo: (Number(r[5]) || 0) - (Number(r[7]) || 0), b: String(r[3] || '') }; })
         .sort(function (a, b) { return a.b < b.b ? -1 : a.b > b.b ? 1 : Number(a.no) - Number(b.no); });
       var day = new Date(riyToday() + 'T00:00:00Z'), days = [], cur = null;
       function next() { if (cur) day = new Date(day.getTime() + 864e5); while (isOff(day)) day = new Date(day.getTime() + 864e5); cur = { d: day, n: 0, o: [] }; days.push(cur); }
       next();
-      q.forEach(function (x) { var left = x.todo; while (left > 0) { if (cur.n >= cap) next(); var take = Math.min(left, cap - cur.n); cur.n += take; left -= take; if (cur.o.indexOf(x.no) < 0) cur.o.push(x.no); } });
+      q.forEach(function (x) { var left = x.todo; while (left > 0) { if (cur.n >= capOf(cur.d)) next(); var take = Math.min(left, capOf(cur.d) - cur.n); cur.n += take; left -= take; if (cur.o.indexOf(x.no) < 0) cur.o.push(x.no); } });
       while (days.length < 14) next();
       var total = q.reduce(function (a, x) { return a + x.todo; }, 0);
       t.innerHTML = '<thead><tr><th>التاريخ · Date</th><th>اليوم · Day</th><th>مخطط · Planned</th><th>متاح · Free</th><th>الطلبات · Orders</th></tr></thead><tbody>' +
         days.slice(0, 14).map(function (x) {
-          var dn = DAYN[x.d.getUTCDay()], free = Math.max(0, cap - x.n);
-          return '<tr><td>' + x.d.toISOString().slice(0, 10) + '</td><td>' + DAYAR[dn] + ' · ' + dn.slice(0, 3) + '</td><td class="' + (x.n >= cap ? 'c-late' : x.n ? 'c-part' : 'c-ok') + '"><b>' + x.n + '</b> / ' + cap + '</td><td>' + free +
+          var dn = DAYN[x.d.getUTCDay()], c = capOf(x.d), free = Math.max(0, c - x.n);
+          return '<tr><td>' + x.d.toISOString().slice(0, 10) + '</td><td>' + DAYAR[dn] + ' · ' + dn.slice(0, 3) + (c < cap ? ' 🌓' : '') + '</td><td class="' + (x.n >= c ? 'c-late' : x.n ? 'c-part' : 'c-ok') + '"><b>' + x.n + '</b> / ' + c + '</td><td>' + free +
             '</td><td style="font-size:12px">' + esc(x.o.slice(0, 12).join(', ') + (x.o.length > 12 ? ' …' : '')) + '</td></tr>';
         }).join('') + '</tbody><tfoot><tr><td colspan="5" class="muted">' + total + ' ثوب متبقي ≈ ' + (Math.round(total / cap * 10) / 10) + ' يوم عمل – thobes waiting ≈ working days</td></tr></tfoot>';
     }
