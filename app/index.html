@@ -605,6 +605,8 @@ function dlvCard(p, today) {
   </div>`;
 }
 
+const DSNAME = { j_orders: 'Jameel orders', j_customers: 'Jameel customers', j_payments: 'Jameel payments', j_lines: 'Jameel order lines', j_meas: 'Jameel measurements', j_alts: 'Jameel alterations', j_workers: 'Jameel workers', j_links: 'Jameel online links', i_orders: 'InvProject orders', i_customers: 'InvProject customers', i_fabrics: 'InvProject order fabrics', i_meas: 'InvProject measurements (D7)', g_invoices: 'Genix invoices', g_lines: 'Genix invoice lines', g_customers: 'Genix customers', g_items: 'Genix items', g_receipts: 'Genix receipts (سند قبض)' };
+
 // ---------------------------------------------------------------- generic searchable list
 async function listView(m, ds, item, opts = {}) {
   const key = ds + (opts.key || '');
