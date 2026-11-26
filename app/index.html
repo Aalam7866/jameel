@@ -552,7 +552,7 @@ function dlvCard(p, today) {
   const at = p.at && p.at.toDate ? riyadh(p.at.toDate()) : '', old = p.at && p.at.toDate && Date.now() - p.at.toDate().getTime() > 3 * 3600e3;
   const n1 = away(p.t1);
   return `<div class="card dlv">
-    <div class="muted" style="font-size:12px;font-weight:700;letter-spacing:.3px">📅 NEW ORDER DELIVERY · تسليم طلب جديد</div>
+    <div class="muted" style="font-size:12px;font-weight:700;letter-spacing:.3px">🚚 NEW ORDER DELIVERY · تسليم طلب جديد</div>
     <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:2px"><b style="font-size:30px;letter-spacing:.5px">${H(p.t1.split('-').reverse().join('-'))}</b>
       <span style="font-weight:600">${DE[day(p.t1)]} · ${DA[day(p.t1)]}</span><span class="pill">${n1 <= 0 ? 'today' : n1 === 1 ? 'tomorrow' : n1 + ' days'}</span></div>
     ${g.length > 1 ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${g.map(x => `<span class="pill" style="background:var(--acc2);color:var(--ink);font-weight:600">${x.a === x.b ? x.a : x.a + '–' + x.b} thobe → ${dm(x.d)} ${DE[day(x.d)]}</span>`).join('')}</div>` : ''}
