@@ -13,6 +13,18 @@ const digits = (s) => String(s || '').replace(/\D/g, '');
 
 // ================================================================ worker page (?t=TOKEN)
 const cacheW = {};
+// the worker's name as JAMEEL (TailorShop) has it now: renamed there → his link and the admin page show the new name.
+// (w.name stays the link's own name: the rules check it on every transfer)
+let empNames = null;
+function empNameMap() {
+  if (!empNames) empNames = dsRows('j_workers').then(rows => { const m = {}; rows.forEach(x => { const n = String(x.name || '').trim(); if (n) m[Number(x.emp_no)] = n; }); return m; }).catch(() => ({}));
+  return empNames;
+}
+function shownName(v, m) {
+  const k = String(v.kind || '').split(',').filter(Boolean)[0];
+  const n = Number(empFor(v, k)) || 0;
+  return (n > 0 && m[n]) || v.name || '';
+}
 async function worker(token) {
   token = String(token || '');
   if (!/^[0-9a-f]{32}$/.test(token)) return null;
@@ -20,12 +32,13 @@ async function worker(token) {
   const [s, x] = await Promise.all([getDoc(doc(db, 'wk', token)), getDoc(doc(db, 'wkx', token)).catch(() => null)]);
   if (!s.exists()) return null;
   if (x && x.exists() && x.data().active === false) return null;   // blocked by the admin
-  return (cacheW[token] = { token, ...s.data() });
+  const d = s.data();
+  return (cacheW[token] = { token, ...d, shown: shownName(d, await empNameMap()) });
 }
 export async function pageVars(token) {
   const w = await worker(token);
   const kinds = w ? w.kind.split(',').filter(Boolean) : [];
-  return { ok: !!w, token: w ? token : '', name: w ? w.name : '', kind: w ? kinds[0] : '',
+  return { ok: !!w, token: w ? token : '', name: w ? w.shown : '', kind: w ? kinds[0] : '',
            kinds, needPin: !!(w && w.pin),
            photo: w && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(w.photo || '') ? w.photo : '' };
 }
@@ -210,7 +223,7 @@ export async function kVars(token) {
   if (!w) return { ok: false };
   const r = await getDoc(doc(db, 'sys', 'rates')).catch(() => null);
   const rates = r && r.exists() ? r.data() : {};
-  return { ok: true, name: w.name, kinds: String(w.kind || '').split(',').filter(Boolean), needPin: !!w.pin,
+  return { ok: true, name: w.shown, kinds: String(w.kind || '').split(',').filter(Boolean), needPin: !!w.pin,
            photo: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(w.photo || '') ? w.photo : '',
            rates: Object.fromEntries(RATE_KINDS.map(k => [k, Number(rates[k]) || 0])) };
 }
@@ -281,7 +294,7 @@ export async function kStart(token, kind, order, qty, fit, season) {
   if (need > a.avail) return { ok: false, msg: 'طلب ' + o + ': المتاح ' + a.avail + ' فقط – only ' + a.avail + ' pcs free' };
   const ss = !half && season ? Math.max(0, Math.floor(Number(season.s) || 0)) : 0, sw = !half && season ? Math.max(0, Math.floor(Number(season.w) || 0)) : 0;
   const sea = ss + sw > 0 && ss + sw <= q;
-  await addDoc(collection(db, 'jwip'), { token, name: w.name, kind, o: Number(o), q, fit: fit ? 1 : 0, half: half ? 1 : 0, s: w.s || '', at: serverTimestamp(), ...(sea ? { ss, sw } : {}) });
+  await addDoc(collection(db, 'jwip'), { token, name: String(w.shown || w.name || '').slice(0, 40), kind, o: Number(o), q, fit: fit ? 1 : 0, half: half ? 1 : 0, s: w.s || '', at: serverTimestamp(), ...(sea ? { ss, sw } : {}) });
   if (sea) await addSew(o, ss, sw);
   return { ok: true };
 }
@@ -378,7 +391,7 @@ export async function kFinish(token, id, pin) {
     try {
       if (x.at && x.at.toMillis) {
         const st = x.at.toMillis(), en = Date.now();
-        await addDoc(collection(db, 'wtime'), { tok: w.token, name: String(w.name || '').slice(0, 40), kind: x.kind, o: Number(x.o) || 0,
+        await addDoc(collection(db, 'wtime'), { tok: w.token, name: String(w.shown || w.name || '').slice(0, 40), kind: x.kind, o: Number(x.o) || 0,
           q: x.half ? 0.5 : (Number(x.q) || 0) + (x.fit ? 1 : 0), s: x.at, e: serverTimestamp(), m: dutyMinutes(st, en, await dutyShifts()), raw: Math.max(0, Math.round((en - st) / 60000)) });
       }
     } catch (e) { }
@@ -819,7 +832,8 @@ async function aWorkersAll(key, pin, ym) {
   if (!r) return null;
   ym = /^\d{4}-\d{2}$/.test(String(ym || '')) ? ym : riyadh().slice(0, 7);
   const [s, shop, rt] = await Promise.all([getDoc(doc(db, 'ak', r.id, 'd', 'workers')), dsRows('j_workers').catch(() => []), getDoc(doc(db, 'sys', 'rates'))]);
-  const seen = {}, list = [];
+  const seen = {}, list = [], shopNames = {};
+  shop.forEach(x => { const n = String(x.name || '').trim(); if (n) shopNames[Number(x.emp_no)] = n; });
   for (const w of J(s.exists() && s.data().v, [])) if (w.active !== false && /^[0-9a-f]{32}$/.test(w.token || '')) { seen[w.token] = 1; list.push({ token: w.token, src: 'admin' }); }
   for (const w of shop) { const t = String(w.web_token || ''); if (/^[0-9a-f]{32}$/.test(t) && Number(w.active) && !seen[t]) { seen[t] = 1; list.push({ token: t, src: 'shop', role: w.role || '' }); } }
   const out = await Promise.all(list.map(async (w) => {
@@ -832,7 +846,7 @@ async function aWorkersAll(key, pin, ym) {
     if (d) d.forEach(y => ded.push(dedOf(y)));
     const kinds = String(v.kind || '').split(',').filter(Boolean);
     const emps = {}; kinds.forEach(k => { const n = empFor(v, k); if (typeof n === 'number' && n > 0) emps[k] = n; });
-    return { token: w.token, src: w.src, name: v.name || '', kind: v.kind || '', emp: typeof v.emp === 'number' && v.emp > 0 ? v.emp : 0, emps,
+    return { token: w.token, src: w.src, name: shownName(v, shopNames), kind: v.kind || '', emp: typeof v.emp === 'number' && v.emp > 0 ? v.emp : 0, emps,
              linked: kinds.length > 0 && kinds.every(k => emps[k]) && (kinds.length === 1 || w.src === 'shop' || (v.emps && kinds.every(k => Number(v.emps[k]) > 0))), phone: xx.phone || '', active: xx.active !== false, hidden: xx.hidden === true, pay: payOf(xx),
              work, ded, ...(await statsOf(v, w.token)) };
   }));
