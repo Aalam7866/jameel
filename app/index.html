@@ -302,6 +302,7 @@ async function homeView() {
     <button class="btn ghost" id="qd">Deliveries due</button>
     <button class="btn ghost" id="qr">Daily report</button>
     <button class="btn ghost" id="qx">Excel daily report</button>
+    <button class="btn ghost" id="qw">Workers daily report</button>
   </div>
   <div class="row" style="justify-content:space-between;align-items:center;margin-top:18px"><h2 style="margin:0">Data sync${s.meta.some(x => x.err) ? ' <span class="pill bad">error</span>' : ''}</h2><button class="btn ghost small" id="ds">${dsOpen() ? 'Hide' : 'Show'}</button></div>
   <div class="card" id="dsc" style="margin-top:8px"${dsOpen() ? '' : ' hidden'}><table><tr><th>Data</th><th class="n">Rows</th><th>Updated</th></tr>
@@ -326,6 +327,7 @@ async function homeView() {
   m.querySelectorAll('[data-go]').forEach(el => el.onclick = () => homeGo(el.dataset.go, s));
   $('#qr').onclick = () => { state.tab = 'jameel'; state.sub.jameel = 'daily'; render(); };
   $('#qx').onclick = () => { state.tab = 'jameel'; state.sub.jameel = 'xdaily'; render(); };
+  $('#qw').onclick = () => { state.tab = 'jameel'; state.sub.jameel = 'wdaily'; render(); };
 }
 function dsOpen() { try { return localStorage.getItem('dsOpen') === '1'; } catch (e) { return false; } }
 function newInvOrder(opt = {}) {
@@ -681,10 +683,11 @@ const jOrderItem = (o) => {
 };
 async function jameelView() {
   const m = shell('Jameel Al Hindam');
-  const [cur, b] = subTabs(m, 'jameel', [['orders', 'Orders'], ['daily', 'Daily report'], ['xdaily', 'Excel daily report'], ['due', 'Delivery due'], ['unpaid', 'Unpaid'], ['customers', 'Customers'], ['payments', 'Payments'], ['alts', 'Alterations']]);
+  const [cur, b] = subTabs(m, 'jameel', [['orders', 'Orders'], ['daily', 'Daily report'], ['xdaily', 'Excel daily report'], ['wdaily', 'Workers daily report'], ['due', 'Delivery due'], ['unpaid', 'Unpaid'], ['customers', 'Customers'], ['payments', 'Payments'], ['alts', 'Alterations']]);
   if (cur === 'orders') return listView(b, 'j_orders', jOrderItem, { open: jOrder });
   if (cur === 'daily') return dailyTableView(b);
   if (cur === 'xdaily') return dailyView(b);
+  if (cur === 'wdaily') return workersDailyView(b);
   if (cur === 'due') return listView(b, 'j_orders', jOrderItem, { open: jOrder, f: ['open:1'], asc: true, sort: 'delivery_date', key: 'due', ph: 'Orders not yet delivered (oldest delivery first)' });
   if (cur === 'unpaid') return listView(b, 'j_orders', jOrderItem, { open: jOrder, f: ['unpaid:1'], key: 'unpaid', ph: 'Orders with balance due' });
   if (cur === 'customers') return listView(b, 'j_customers', c => `<div class="no">${H(c.customer_no)}</div><div class="main"><div class="t ar">${H(c.name)}</div><div class="s">${H(c.mobile)}</div></div>`, { open: jCustomer });
@@ -862,20 +865,35 @@ async function dailyView(b) {
     <div class="row" style="gap:6px"><button class="btn ghost small" id="drm" disabled>Remove selected</button><button class="btn ghost small" id="dpb"${r.hiddenCount ? '' : ' disabled'}>Put back (${r.hiddenCount})</button></div></div>
     <p class="muted" style="font-size:13px;margin:6px 0">Sirf daily report badalti hai – order aur payment wahi rehte hain (TailorShop jaisa).</p>
     <div class="card list">${r.grid.map((x, i) => `<label class="it" style="cursor:pointer"><input type="checkbox" data-i="${i}" style="width:auto;margin:0 8px 0 0"><div class="main"><div class="t"><span class="ar">${H(x.name)}</span></div><div class="s">Order ${H(x.order)} · ${H(x.type)}${x.method ? ' · ' + H(x.method) : ''}</div></div><div class="r">${n0(x.amount)}</div></label>`).join('') || '<p class="muted center">Koi line nahin</p>'}</div><div id="dst"></div></div>`;
+  sheetTools(b, cv, 'Daily sheet ' + dmy);
+  const boxes = () => [...b.querySelectorAll('input[type=checkbox][data-i]')].filter(c => c.checked).map(c => r.grid[+c.dataset.i]);
+  b.querySelectorAll('input[type=checkbox][data-i]').forEach(c => c.onchange = () => { $('#drm', b).disabled = !boxes().length; });
+  const send = async (op, keys, msg) => {
+    if (!confirm(msg)) return;
+    if (op === 'hide') { dailyOverlay.clear.delete(day); keys.forEach(k => dailyOverlay.add.add(k)); }
+    else { dailyOverlay.clear.add(day); [...dailyOverlay.add].forEach(k => { const g = r.grid.find(x => x.key.split(',').includes(k)); dailyOverlay.add.delete(k); }); }
+    try { await jobNew('daily_hide', { day, op, keys }); } catch (e) { alert('Save nahin hua: ' + e.message); }
+    dailyView(b);
+  };
+  $('#drm', b).onclick = () => { const sel = boxes(); const keys = [...new Set(sel.flatMap(x => x.key.split(',')).filter(k => k.length > 2))]; send('hide', keys, `${dmy} ki daily report se hatayein?\n\n${sel.map(x => `Order ${x.order}  ${x.name}  ${x.type}`).join('\n')}\n\nSirf daily report badlegi – order aur payment wahi rahenge.`); };
+  $('#dpb', b).onclick = () => send('unhide', [], `${r.hiddenCount} hataayi hui line(s) ${dmy} ki daily report mein wapas layein?`);
+}
+// the picture of a sheet: fit / zoom, print, share and WhatsApp (b holds #dwr #dz #dpr #dsh #dw #dwn #dwm)
+function sheetTools(b, cv, name) {
   $('#dwr', b).appendChild(cv);
   const zoom = () => { const z = state.dailyZoom; cv.style.width = z ? (cv.width / 2) + 'px' : '100%'; $('#dwr', b).style.overflowX = z ? 'auto' : 'hidden'; $('#dz', b).textContent = z ? '↔ Fit' : '🔍 Zoom'; };
   $('#dz', b).onclick = () => { state.dailyZoom = !state.dailyZoom; zoom(); }; zoom();
-  $('#dpr', b).onclick = () => { const w = window.open(''); if (!w) return; w.document.write(`<title>Daily sheet ${dmy}</title><style>@page{size:A4 landscape;margin:8mm}body{margin:0}img{width:100%}</style><img src="${cv.toDataURL('image/png')}" onload="setTimeout(()=>print(),200)">`); w.document.close(); };
+  $('#dpr', b).onclick = () => { const w = window.open(''); if (!w) return; w.document.write(`<title>${name}</title><style>@page{size:A4 landscape;margin:8mm}body{margin:0}img{width:100%}</style><img src="${cv.toDataURL('image/png')}" onload="setTimeout(()=>print(),200)">`); w.document.close(); };
   // WhatsApp: a number → the picture is copied and that chat opens (paste it there); no number → WhatsApp / the share menu
   let savedNo = ''; try { savedNo = localStorage.getItem('dailyWa') || ''; } catch (e) { }
   $('#dwn', b).value = savedNo;
   $('#dwn', b).onchange = () => { try { localStorage.setItem('dailyWa', $('#dwn', b).value.trim()); } catch (e) { } };
   const blobP = () => new Promise(res => cv.toBlob(res, 'image/png'));
-  const fileOf = (blob) => new File([blob], `Daily sheet ${dmy}.png`, { type: 'image/png' });
+  const fileOf = (blob) => new File([blob], `${name}.png`, { type: 'image/png' });
   const msg = (h) => { $('#dwm', b).innerHTML = h; };
   const shareSheet = async () => {
     const file = fileOf(await blobP());
-    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Daily sheet ' + dmy }); return true; } }
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; } }
     catch (e) { if (e && e.name === 'AbortError') return true; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
     msg('<div class="note">Picture download ho gayi – WhatsApp mein attach karke bhejiye.</div>');
@@ -888,7 +906,7 @@ async function dailyView(b) {
     if (no.length >= 9) {
       let copied = false;
       try { if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobP() })]); copied = true; } } catch (e) { }
-      const url = 'https://wa.me/' + wa(no) + (copied ? '' : '?text=' + encodeURIComponent('Daily sheet ' + dmy));
+      const url = 'https://wa.me/' + wa(no) + (copied ? '' : '?text=' + encodeURIComponent(name));
       if (copied) { msg(`<div class="note">Picture copy ho gayi – WhatsApp chat mein <b>Paste</b> karke bhejiye (message box par dabaye rakhiye → Paste).</div>`); window.open(url, '_blank'); }
       else { msg(`<div class="note">Is phone par picture copy nahin hoti – share menu se WhatsApp → ${H($('#dwn', b).value)} chuniye.</div>`); await shareSheet(); }
       return;
@@ -897,17 +915,123 @@ async function dailyView(b) {
     const ok = await shareSheet();
     if (!ok) window.open('https://wa.me/', '_blank');
   };
-  const boxes = () => [...b.querySelectorAll('input[type=checkbox][data-i]')].filter(c => c.checked).map(c => r.grid[+c.dataset.i]);
-  b.querySelectorAll('input[type=checkbox][data-i]').forEach(c => c.onchange = () => { $('#drm', b).disabled = !boxes().length; });
-  const send = async (op, keys, msg) => {
-    if (!confirm(msg)) return;
-    if (op === 'hide') { dailyOverlay.clear.delete(day); keys.forEach(k => dailyOverlay.add.add(k)); }
-    else { dailyOverlay.clear.add(day); [...dailyOverlay.add].forEach(k => { const g = r.grid.find(x => x.key.split(',').includes(k)); dailyOverlay.add.delete(k); }); }
-    try { await jobNew('daily_hide', { day, op, keys }); } catch (e) { alert('Save nahin hua: ' + e.message); }
-    dailyView(b);
+}
+const SHEET_BAR = (day) => `<div class="row noprint" style="gap:6px;margin-bottom:10px;flex-wrap:wrap"><button class="btn ghost small" id="dp">‹</button><input type="date" id="dd" value="${day}" style="flex:1;min-width:140px"><button class="btn ghost small" id="dn">›</button><button class="btn ghost small" id="dt">Today</button></div>
+    <div class="row noprint" style="gap:6px;margin-bottom:6px;flex-wrap:wrap"><input id="dwn" type="tel" inputmode="tel" placeholder="WhatsApp no. (khali = WhatsApp kholo)" style="flex:1;min-width:180px"><button class="btn small" id="dw">WhatsApp</button></div>
+    <div class="row noprint" style="gap:6px;margin-bottom:10px;flex-wrap:wrap"><button class="btn ghost small" id="dsh">Share</button><button class="btn ghost small" id="dpr">Print</button><button class="btn ghost small" id="dz">🔍 Zoom</button></div><div id="dwm" class="noprint"></div>
+    <div id="dr"><p class="muted"><span class="spin"></span></p></div>`;
+// ---------------------------------------------------------------- workers daily sheet: every worker's pieces of a day (JAMEEL's work log), Excel style
+const WK_KINDS = [['CUT', 'Cutting'], ['STITCH', 'Stitching'], ['HINGE', 'Hinge / Zip'], ['EMBROIDERY', 'Embroidery'], ['MEASURE', 'Measure']];
+async function workersSheet(day) {
+  const [wl, ws] = await Promise.all(['j_worklog', 'j_workers'].map(n => loadDs(n).catch(() => ({ rows: [] }))));
+  const S = (v) => String(v ?? '').trim();
+  const key = (n) => S(n).toUpperCase();
+  const mo = day.slice(0, 8) + '01';
+  const people = new Map();   // one row per name (the same man can be two employees: Hinge + Embroidery)
+  const get = (name, emp) => {
+    const k = key(name) || ('#' + emp);
+    if (!people.has(k)) people.set(k, { name: S(name) || ('#' + emp), first: Number(emp) || 1e9, roles: new Set(), day: {}, month: 0, orders: {} });
+    const p = people.get(k); if (Number(emp) && Number(emp) < p.first) p.first = Number(emp); return p;
   };
-  $('#drm', b).onclick = () => { const sel = boxes(); const keys = [...new Set(sel.flatMap(x => x.key.split(',')).filter(k => k.length > 2))]; send('hide', keys, `${dmy} ki daily report se hatayein?\n\n${sel.map(x => `Order ${x.order}  ${x.name}  ${x.type}`).join('\n')}\n\nSirf daily report badlegi – order aur payment wahi rahenge.`); };
-  $('#dpb', b).onclick = () => send('unhide', [], `${r.hiddenCount} hataayi hui line(s) ${dmy} ki daily report mein wapas layein?`);
+  for (const w of ws.rows) if (Number(w.active) !== 0) { const p = get(w.name, w.emp_no); if (S(w.role)) p.roles.add(S(w.role)); }
+  for (const l of wl.rows) {
+    const d = S(l.date).slice(0, 10); if (d < mo || d > day) continue;
+    const p = get(l.name, l.emp_no), k = key(l.kind), q = Number(l.qty) || 0;
+    p.month += q;
+    if (d !== day) continue;
+    p.day[k] = (p.day[k] || 0) + q;
+    const o = (p.orders[k] = p.orders[k] || {}); o[S(l.order_no)] = (o[S(l.order_no)] || 0) + q;
+  }
+  const rows = [...people.values()].map(p => {
+    const kinds = Object.keys(p.orders);
+    const ord = kinds.map(k => (kinds.length > 1 ? (WK_KINDS.find(x => x[0] === k) || [k, k])[1] + ': ' : '') +
+      Object.entries(p.orders[k]).sort((a, b) => cmpv(a[0], b[0])).map(([o, q]) => q === 1 ? o : o + ' ×' + n0(q)).join(', ')).join('   ');
+    return { ...p, ord, total: Object.values(p.day).reduce((a, q) => a + q, 0), role: [...p.roles].join(', ') };
+  }).sort((a, b) => (b.total > 0) - (a.total > 0) || a.first - b.first || a.name.localeCompare(b.name));
+  const tot = {}; WK_KINDS.forEach(([k]) => tot[k] = rows.reduce((a, r) => a + (r.day[k] || 0), 0));
+  return { day, rows, tot, total: rows.reduce((a, r) => a + r.total, 0), month: rows.reduce((a, r) => a + r.month, 0) };
+}
+// the same look as the daily sheet: grey date band, purple heads, lavender rows, black frame
+function workersCanvas(r) {
+  const COLS = [['S.No', 52], ['Name', 170], ['Work', 120], ['Orders (order ×pcs)', 400]].concat(WK_KINDS.map(([, t]) => [t.replace(' / ', '/\n'), 78]), [['Total\ntoday', 74], ['This\nmonth', 74]]);
+  const PURPLE = 'rgb(76,40,80)', LAV = 'rgb(241,237,248)', GRID = 'rgb(200,200,200)', BAND = 'rgb(232,232,232)', PEACH = 'rgb(252,228,214)';
+  const x = [0]; COLS.forEach((c, i) => x.push(x[i] + c[1]));
+  const W = x[COLS.length], KI = 4, TI = KI + WK_KINDS.length;
+  const F = (px, bold, fam) => `${bold ? 'bold ' : ''}${px}px ${fam || 'Calibri, Carlito, "Segoe UI", Arial, sans-serif'}`;
+  const fTitle = F(30, 1), fHead = F(13.5, 1), fCell = F(16.5, 1), fName = F(15, 1, '"Segoe UI", Tahoma, Arial, sans-serif'), fOrd = F(14.5, 0), fSmall = F(13, 0);
+  // the orders text wraps: a busy worker's row grows
+  const meas = document.createElement('canvas').getContext('2d'); meas.font = fOrd;
+  const wrap = (t, w) => { const out = []; let cur = ''; for (const part of String(t || '').split(/(?<=, )|(?<=   )/)) { if (cur && meas.measureText(cur + part).width > w) { out.push(cur.trim()); cur = part; } else cur += part; } if (cur.trim()) out.push(cur.trim()); return out; };
+  const lines = r.rows.map(p => wrap(p.ord, COLS[3][1] - 12));
+  const RH = 30, LH = 19, hOf = (i) => Math.max(RH, lines[i].length * LH + 11);
+  const bodyH = r.rows.reduce((a, _, i) => a + hOf(i), 0) + Math.max(0, 8 - r.rows.length) * RH;
+  const Hh = 70 + 62 + bodyH + RH + 40;
+  const sc = 2, cv = document.createElement('canvas'); cv.width = W * sc; cv.height = Hh * sc;
+  const g = cv.getContext('2d'); g.scale(sc, sc);
+  const text = (t, font, color, rx, ry, rw, rh, align = 'center') => {
+    t = String(t ?? ''); if (!t) return;
+    g.save(); g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+    g.font = font; g.fillStyle = color; g.textBaseline = 'middle';
+    const ls = t.split('\n'), lh = parseFloat(font.match(/([\d.]+)px/)[1]) * 1.15;
+    ls.forEach((l, i) => {
+      let s = l; while (s.length > 1 && g.measureText(s).width > rw) s = s.slice(0, -2) + '…';
+      const ax = align === 'left' ? rx : align === 'right' ? rx + rw : rx + rw / 2;
+      g.textAlign = align; g.fillText(s, ax, ry + rh / 2 + (i - (ls.length - 1) / 2) * lh);
+    });
+    g.restore();
+  };
+  const line = (color, w, x1, y1, x2, y2) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, Hh);
+  g.fillStyle = BAND; g.fillRect(0, 0, W, 70);
+  text(r.day.split('-').reverse().join('-'), fTitle, '#000', 0, 0, x[KI], 70);
+  text('WORKERS DAILY REPORT', F(20, 1), PURPLE, x[KI], 0, W - x[KI], 70);
+  let y = 70;
+  g.fillStyle = PURPLE; g.fillRect(0, y, W, 62);
+  line('rgb(70,140,200)', 2, 0, y, W, y);
+  COLS.forEach((c, i) => text(c[0], fHead, '#fff', x[i] + 2, y, c[1] - 4, 62));
+  y += 62;
+  const top = y;
+  const num = (v) => v ? n0(v) : '';
+  r.rows.forEach((p, i) => {
+    const h = hOf(i);
+    if (i % 2 === 1) { g.fillStyle = LAV; g.fillRect(0, y, W, h); }
+    if (p.total > 0) { g.fillStyle = PEACH; g.fillRect(x[TI], y, COLS[TI][1], h); }
+    text(i + 1, fCell, '#000', x[0], y, COLS[0][1], h);
+    text(p.name, fName, '#000', x[1] + 8, y, COLS[1][1] - 12, h, 'left');
+    text(p.role, fSmall, '#333', x[2] + 4, y, COLS[2][1] - 8, h);
+    lines[i].forEach((l, k) => text(l, fOrd, '#000', x[3] + 8, y + 5 + k * LH, COLS[3][1] - 12, LH + 1, 'left'));
+    WK_KINDS.forEach(([k], j) => text(num(p.day[k]), fCell, '#000', x[KI + j], y, COLS[KI + j][1], h));
+    text(p.total ? n0(p.total) : '-', fCell, p.total ? '#000' : 'rgb(150,150,150)', x[TI], y, COLS[TI][1], h);
+    text(num(p.month), fCell, '#000', x[TI + 1], y, COLS[TI + 1][1], h);
+    y += h; line(GRID, 1, 0, y, W, y);
+  });
+  for (let i = r.rows.length; i < 8; i++) { if (i % 2 === 1) { g.fillStyle = LAV; g.fillRect(0, y, W, RH); } y += RH; line(GRID, 1, 0, y, W, y); }
+  // TOTAL row
+  g.fillStyle = BAND; g.fillRect(0, y, W, RH);
+  text('TOTAL', F(15.5, 1), PURPLE, x[1] + 8, y, x[4] - x[1] - 16, RH, 'left');
+  WK_KINDS.forEach(([k], j) => text(n0(r.tot[k]), fCell, '#000', x[KI + j], y, COLS[KI + j][1], RH));
+  text(n0(r.total), fCell, '#000', x[TI], y, COLS[TI][1], RH); text(n0(r.month), fCell, '#000', x[TI + 1], y, COLS[TI + 1][1], RH);
+  const bottom = y + RH;
+  for (let i = 1; i < COLS.length; i++) line(GRID, 1, x[i], top, x[i], bottom);
+  g.strokeStyle = '#000'; g.lineWidth = 1.6; g.strokeRect(0.8, 70, W - 1.6, bottom - 70);
+  line('#000', 1.6, x[KI], top, x[KI], bottom); line('#000', 1.6, x[TI], top, x[TI], bottom);
+  line('#000', 1.6, 0, y, W, y);
+  text('Pieces from JAMEEL\'s work log (work added on the worker links and in the program).  This month = 1st of the month to this day.', F(12.5, 0), 'rgb(110,110,110)', 8, bottom + 4, W - 16, 32, 'left');
+  return cv;
+}
+async function workersDailyView(b) {
+  const today = riyadh().slice(0, 10);
+  const day = state.wDay || today;
+  const shift = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+  b.innerHTML = SHEET_BAR(day);
+  const go = (d) => { state.wDay = d; workersDailyView(b); };
+  $('#dp', b).onclick = () => go(shift(day, -1)); $('#dn', b).onclick = () => go(shift(day, 1)); $('#dt', b).onclick = () => go(today);
+  $('#dd', b).onchange = (e) => e.target.value && go(e.target.value);
+  const r = await workersSheet(day);
+  const cv = workersCanvas(r);
+  cv.className = 'dimg';
+  $('#dr', b).innerHTML = `<div class="dwrap" id="dwr"></div>`;
+  sheetTools(b, cv, 'Workers report ' + day.split('-').reverse().join('-'));
 }
 async function dailyTableView(b) {
   const today = riyadh().slice(0, 10);
