@@ -921,7 +921,7 @@ const SHEET_BAR = (day) => `<div class="row noprint" style="gap:6px;margin-botto
     <div class="row noprint" style="gap:6px;margin-bottom:10px;flex-wrap:wrap"><button class="btn ghost small" id="dsh">Share</button><button class="btn ghost small" id="dpr">Print</button><button class="btn ghost small" id="dz">🔍 Zoom</button></div><div id="dwm" class="noprint"></div>
     <div id="dr"><p class="muted"><span class="spin"></span></p></div>`;
 // ---------------------------------------------------------------- workers daily sheet: every worker's pieces of a day (JAMEEL's work log), Excel style
-const WK_KINDS = [['CUT', 'Cutting'], ['STITCH', 'Stitching'], ['HINGE', 'Hinge / Zip'], ['EMBROIDERY', 'Embroidery'], ['MEASURE', 'Measure']];
+const WK_KINDS = [['CUT', 'Cutting'], ['STITCH', 'Stitching'], ['HINGE', 'Hinge / Zip'], ['EMBROIDERY', 'Embroidery']];   // measuring is not in this report
 async function workersSheet(day) {
   const [wl, ws] = await Promise.all(['j_worklog', 'j_workers'].map(n => loadDs(n).catch(() => ({ rows: [] }))));
   const S = (v) => String(v ?? '').trim();
@@ -933,9 +933,10 @@ async function workersSheet(day) {
     if (!people.has(k)) people.set(k, { name: S(name) || ('#' + emp), first: Number(emp) || 1e9, roles: new Set(), day: {}, month: 0, orders: {} });
     const p = people.get(k); if (Number(emp) && Number(emp) < p.first) p.first = Number(emp); return p;
   };
-  for (const w of ws.rows) if (Number(w.active) !== 0) { const p = get(w.name, w.emp_no); if (S(w.role)) p.roles.add(S(w.role)); }
+  const isMeas = (v) => key(v) === 'MEASURE';
+  for (const w of ws.rows) if (Number(w.active) !== 0 && !isMeas(w.role)) { const p = get(w.name, w.emp_no); if (S(w.role)) p.roles.add(S(w.role)); }
   for (const l of wl.rows) {
-    const d = S(l.date).slice(0, 10); if (d < mo || d > day) continue;
+    const d = S(l.date).slice(0, 10); if (d < mo || d > day || isMeas(l.kind)) continue;
     const p = get(l.name, l.emp_no), k = key(l.kind), q = Number(l.qty) || 0;
     p.month += q;
     if (d !== day) continue;
