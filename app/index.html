@@ -1091,10 +1091,13 @@ async function noInvView(b) {
   const go = (m) => { state.niMonth = m; noInvView(b); };
   $('#dp', b).onclick = () => go(shiftM(mon, -1)); $('#dn', b).onclick = () => go(shiftM(mon, 1)); $('#dt', b).onclick = () => go(now);
   $('#dd', b).onchange = (e) => /^\d{4}-\d{2}$/.test(e.target.value) && go(e.target.value);
-  const all = (await loadDs('j_orders')).rows;
+  const [all, hs] = await Promise.all([loadDs('j_orders').then(x => x.rows), getDoc(doc(db, 'sys', 'noinv')).catch(() => null)]);
+  // orders hidden from this report (sys/noinv: comma-separated order numbers) – the orders themselves do not change
+  const hidden = new Set(String((hs && hs.exists() && hs.data().o) || '').split(',').map(v => v.trim()).filter(Boolean));
   const S = (v) => String(v ?? '').trim();
-  const list = all.filter(o => !S(o.invoice_no) && S(o.booking_date).slice(0, 7) === mon)
+  const month = all.filter(o => !S(o.invoice_no) && S(o.booking_date).slice(0, 7) === mon)
     .sort((a, c) => cmpv(S(a.booking_date), S(c.booking_date)) || cmpv(a.order_no, c.order_no));
+  const list = month.filter(o => !hidden.has(S(o.order_no))), hid = month.filter(o => hidden.has(S(o.order_no)));
   const sum = (f) => list.reduce((a, o) => a + (Number(o[f]) || 0), 0);
   const T = { pcs: sum('pcs'), total: sum('total'), paid: sum('paid') };
   const m2 = (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1103,11 +1106,33 @@ async function noInvView(b) {
     cols: [['S.No', 56], ['Date', 110], ['Order No', 100], ['Name', 330, 'left', 1], ['Qty', 80], ['Amount', 130, 'right'], ['Paid', 130, 'right'], ['Balance', 130, 'right']],
     rows: list.map((o, i) => [i + 1, S(o.booking_date).slice(0, 10).split('-').reverse().join('-'), o.order_no, S(o.customer_name), n0(o.pcs), m2(o.total), m2(o.paid), m2((Number(o.total) || 0) - (Number(o.paid) || 0))]),
     total: ['', '', '', `TOTAL – ${list.length} order${list.length === 1 ? '' : 's'}`, n0(T.pcs), m2(T.total), m2(T.paid), m2(T.total - T.paid)],
-    note: 'Jameel orders of this month (booking date) that have no Genix invoice no.  An order leaves this list when its Genix invoice is made.'
+    note: 'Jameel orders of this month (booking date) that have no Genix invoice no.  An order leaves this list when its Genix invoice is made.' + (hid.length ? `  ${hid.length} hidden order(s) not counted.` : '')
   });
   cv.className = 'dimg';
-  $('#dr', b).innerHTML = `<div class="dwrap" id="dwr"></div>`;
+  const it = (o, k) => `<label class="it" style="cursor:pointer"><input type="checkbox" data-${k}="${H(S(o.order_no))}" style="width:auto;margin:0 8px 0 0"><div class="main"><div class="t"><span class="ar">${H(S(o.customer_name))}</span></div><div class="s">Order ${H(S(o.order_no))} · ${H(S(o.booking_date).slice(0, 10).split('-').reverse().join('-'))} · ${n0(o.pcs)} pcs</div></div><div class="r">${m2(o.total)}</div></label>`;
+  $('#dr', b).innerHTML = `<div class="dwrap" id="dwr"></div>
+    <div class="noprint"><div class="row" style="justify-content:space-between;align-items:center;margin-top:16px;gap:6px;flex-wrap:wrap"><h2 style="margin:0">Orders – hide / show</h2>
+    <button class="btn ghost small" id="nhd" disabled>Hide selected</button></div>
+    <p class="muted" style="font-size:13px;margin:6px 0">Sirf is report se hat-ta hai – order, payment aur Jameel mein kuch nahin badalta.</p>
+    <div class="card list">${list.map(o => it(o, 'h')).join('') || '<p class="muted" style="padding:10px">Is mahine koi order nahin.</p>'}</div>
+    ${hid.length ? `<div class="row" style="justify-content:space-between;align-items:center;margin-top:16px;gap:6px;flex-wrap:wrap"><h2 style="margin:0">Hidden (${hid.length})</h2><button class="btn ghost small" id="nsh" disabled>Show again</button></div>
+    <div class="card list" style="opacity:.75">${hid.map(o => it(o, 's')).join('')}</div>` : ''}</div>`;
   sheetTools(b, cv, 'Orders without Genix invoice ' + label);
+  const picked = (k) => [...b.querySelectorAll(`input[data-${k}]`)].filter(c => c.checked).map(c => c.dataset[k]);
+  b.querySelectorAll('input[data-h]').forEach(c => c.onchange = () => { $('#nhd', b).disabled = !picked('h').length; });
+  b.querySelectorAll('input[data-s]').forEach(c => c.onchange = () => { $('#nsh', b).disabled = !picked('s').length; });
+  const save = async (btn, fn) => {
+    btn.disabled = true; const t = btn.textContent; btn.textContent = '…';
+    try {
+      const cur = await getDoc(doc(db, 'sys', 'noinv'));   // the newest list: another phone may have changed it
+      const set = new Set(String((cur.exists() && cur.data().o) || '').split(',').map(v => v.trim()).filter(Boolean));
+      fn(set);
+      await setDoc(doc(db, 'sys', 'noinv'), { o: [...set].join(','), at: serverTimestamp() });
+      noInvView(b);
+    } catch (e) { btn.textContent = t; btn.disabled = false; alert('Save nahin hua: ' + e.message); }
+  };
+  $('#nhd', b).onclick = () => { const sel = picked('h'); if (sel.length && confirm(`${sel.length} order(s) is report se hide karein?`)) save($('#nhd', b), set => sel.forEach(o => set.add(o))); };
+  if (hid.length) $('#nsh', b).onclick = () => { const sel = picked('s'); if (sel.length) save($('#nsh', b), set => sel.forEach(o => set.delete(o))); };
 }
 async function dailyTableView(b) {
   const today = riyadh().slice(0, 10);

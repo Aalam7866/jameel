@@ -175,6 +175,9 @@ service cloud.firestore {
       // Admin → Deliveries: the order in which orders are worked (↑ ↓), comma-separated order numbers
       allow create, update: if id == 'prio' && request.resource.data.keys().hasOnly(['o', 'at'])
         && request.resource.data.o is string && request.resource.data.o.size() <= 6000 && request.resource.data.at == request.time;
+      // Shop Online → Orders without Genix invoice: the orders hidden from that report, comma-separated order numbers
+      allow create, update: if id == 'noinv' && request.resource.data.keys().hasOnly(['o', 'at'])
+        && request.resource.data.o is string && request.resource.data.o.size() <= 6000 && request.resource.data.at == request.time;
       // Admin → Rates: the workshop capacity (the shop PC puts it into JAMEEL's settings, then writes it back as src 'pc')
       allow create, update: if id == 'capacity' && request.resource.data.src == 'web' && request.resource.data.at == request.time
         && request.resource.data.keys().hasOnly(['DailyCapacity', 'MarginDays', 'DayOff', 'DayOffType', 'DeliveryDays', 'DueSoonDays', 'src', 'at'])
