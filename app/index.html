@@ -303,6 +303,7 @@ async function homeView() {
     <button class="btn ghost" id="qr">Daily report</button>
     <button class="btn ghost" id="qx">Excel daily report</button>
     <button class="btn ghost" id="qw">Workers daily report</button>
+    <button class="btn ghost" id="qn">Orders without Genix invoice</button>
   </div>
   <div class="row" style="justify-content:space-between;align-items:center;margin-top:18px"><h2 style="margin:0">Data sync${s.meta.some(x => x.err) ? ' <span class="pill bad">error</span>' : ''}</h2><button class="btn ghost small" id="ds">${dsOpen() ? 'Hide' : 'Show'}</button></div>
   <div class="card" id="dsc" style="margin-top:8px"${dsOpen() ? '' : ' hidden'}><table><tr><th>Data</th><th class="n">Rows</th><th>Updated</th></tr>
@@ -328,6 +329,7 @@ async function homeView() {
   $('#qr').onclick = () => { state.tab = 'jameel'; state.sub.jameel = 'daily'; render(); };
   $('#qx').onclick = () => { state.tab = 'jameel'; state.sub.jameel = 'xdaily'; render(); };
   $('#qw').onclick = () => { state.tab = 'jameel'; state.sub.jameel = 'wdaily'; render(); };
+  $('#qn').onclick = () => { state.tab = 'jameel'; state.sub.jameel = 'noinv'; render(); };
 }
 function dsOpen() { try { return localStorage.getItem('dsOpen') === '1'; } catch (e) { return false; } }
 function newInvOrder(opt = {}) {
@@ -683,11 +685,12 @@ const jOrderItem = (o) => {
 };
 async function jameelView() {
   const m = shell('Jameel Al Hindam');
-  const [cur, b] = subTabs(m, 'jameel', [['orders', 'Orders'], ['daily', 'Daily report'], ['xdaily', 'Excel daily report'], ['wdaily', 'Workers daily report'], ['due', 'Delivery due'], ['unpaid', 'Unpaid'], ['customers', 'Customers'], ['payments', 'Payments'], ['alts', 'Alterations']]);
+  const [cur, b] = subTabs(m, 'jameel', [['orders', 'Orders'], ['daily', 'Daily report'], ['xdaily', 'Excel daily report'], ['wdaily', 'Workers daily report'], ['noinv', 'Without Genix invoice'], ['due', 'Delivery due'], ['unpaid', 'Unpaid'], ['customers', 'Customers'], ['payments', 'Payments'], ['alts', 'Alterations']]);
   if (cur === 'orders') return listView(b, 'j_orders', jOrderItem, { open: jOrder });
   if (cur === 'daily') return dailyTableView(b);
   if (cur === 'xdaily') return dailyView(b);
   if (cur === 'wdaily') return workersDailyView(b);
+  if (cur === 'noinv') return noInvView(b);
   if (cur === 'due') return listView(b, 'j_orders', jOrderItem, { open: jOrder, f: ['open:1'], asc: true, sort: 'delivery_date', key: 'due', ph: 'Orders not yet delivered (oldest delivery first)' });
   if (cur === 'unpaid') return listView(b, 'j_orders', jOrderItem, { open: jOrder, f: ['unpaid:1'], key: 'unpaid', ph: 'Orders with balance due' });
   if (cur === 'customers') return listView(b, 'j_customers', c => `<div class="no">${H(c.customer_no)}</div><div class="main"><div class="t ar">${H(c.name)}</div><div class="s">${H(c.mobile)}</div></div>`, { open: jCustomer });
@@ -1033,6 +1036,78 @@ async function workersDailyView(b) {
   cv.className = 'dimg';
   $('#dr', b).innerHTML = `<div class="dwrap" id="dwr"></div>`;
   sheetTools(b, cv, 'Workers report ' + day.split('-').reverse().join('-'));
+}
+// ---------------------------------------------------------------- orders without a Genix invoice, by month (booking date), Excel style
+// a plain sheet picture: grey band (title left, heading right), purple column heads, lavender rows, TOTAL row, black frame
+function tableCanvas({ band, head, cols, rows, total, note, minRows = 10 }) {
+  const PURPLE = 'rgb(76,40,80)', LAV = 'rgb(241,237,248)', GRID = 'rgb(200,200,200)', BAND = 'rgb(232,232,232)';
+  const x = [0]; cols.forEach((c, i) => x.push(x[i] + c[1]));
+  const W = x[cols.length], RH = 30, nR = Math.max(rows.length, minRows);
+  const F = (px, bold, fam) => `${bold ? 'bold ' : ''}${px}px ${fam || 'Calibri, Carlito, "Segoe UI", Arial, sans-serif'}`;
+  const fHead = F(14, 1), fCell = F(16.5, 1), fName = F(15, 1, '"Segoe UI", Tahoma, Arial, sans-serif');
+  const Hh = 70 + 46 + nR * RH + RH + (note ? 40 : 10);
+  const sc = 2, cv = document.createElement('canvas'); cv.width = W * sc; cv.height = Hh * sc;
+  const g = cv.getContext('2d'); g.scale(sc, sc);
+  const text = (t, font, color, rx, ry, rw, rh, align = 'center') => {
+    t = String(t ?? ''); if (!t) return;
+    g.save(); g.beginPath(); g.rect(rx, ry, rw, rh); g.clip();
+    g.font = font; g.fillStyle = color; g.textBaseline = 'middle'; g.textAlign = align;
+    let s = t; while (s.length > 1 && g.measureText(s).width > rw) s = s.slice(0, -2) + '…';
+    g.fillText(s, align === 'left' ? rx : align === 'right' ? rx + rw : rx + rw / 2, ry + rh / 2);
+    g.restore();
+  };
+  const line = (color, w, x1, y1, x2, y2) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+  const cell = (v, i, ry, font, color) => { const a = cols[i][2] || 'center'; text(v, font || fCell, color || '#000', x[i] + (a === 'left' ? 8 : a === 'right' ? 4 : 0), ry, cols[i][1] - (a === 'center' ? 0 : 12), RH, a); };
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, Hh);
+  g.fillStyle = BAND; g.fillRect(0, 0, W, 70);
+  text(band, F(30, 1), '#000', 12, 0, W * 0.45, 70, 'left');
+  text(head, F(20, 1), PURPLE, W * 0.4, 0, W * 0.6 - 14, 70, 'right');
+  let y = 70;
+  g.fillStyle = PURPLE; g.fillRect(0, y, W, 46); line('rgb(70,140,200)', 2, 0, y, W, y);
+  cols.forEach((c, i) => text(c[0], fHead, '#fff', x[i] + 2, y, c[1] - 4, 46));
+  y += 46; const top = y;
+  for (let i = 0; i < nR; i++) {
+    if (i % 2 === 1) { g.fillStyle = LAV; g.fillRect(0, y, W, RH); }
+    const r = rows[i];
+    if (r) r.forEach((v, j) => cell(v, j, y, cols[j][3] ? fName : fCell));
+    y += RH; line(GRID, 1, 0, y, W, y);
+  }
+  g.fillStyle = BAND; g.fillRect(0, y, W, RH);
+  total.forEach((v, j) => { const lab = /^TOTAL/.test(String(v)); cell(v, j, y, lab ? F(15.5, 1) : fCell, lab ? PURPLE : '#000'); });
+  const bottom = y + RH;
+  for (let i = 1; i < cols.length; i++) line(GRID, 1, x[i], top, x[i], bottom);
+  g.strokeStyle = '#000'; g.lineWidth = 1.6; g.strokeRect(0.8, 70, W - 1.6, bottom - 70);
+  line('#000', 1.6, 0, y, W, y);
+  if (note) text(note, F(12.5, 0), 'rgb(110,110,110)', 8, bottom + 4, W - 16, 32, 'left');
+  return cv;
+}
+async function noInvView(b) {
+  const now = riyadh().slice(0, 7);
+  const mon = state.niMonth || now;
+  const shiftM = (m, n) => { const [yy, mm] = m.split('-').map(Number); const t = new Date(Date.UTC(yy, mm - 1 + n, 1)); return t.toISOString().slice(0, 7); };
+  const MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const label = MN[+mon.slice(5, 7) - 1] + ' ' + mon.slice(0, 4);
+  b.innerHTML = SHEET_BAR(mon).replace('type="date" id="dd"', 'type="month" id="dd"').replace('>Today<', '>This month<');
+  const go = (m) => { state.niMonth = m; noInvView(b); };
+  $('#dp', b).onclick = () => go(shiftM(mon, -1)); $('#dn', b).onclick = () => go(shiftM(mon, 1)); $('#dt', b).onclick = () => go(now);
+  $('#dd', b).onchange = (e) => /^\d{4}-\d{2}$/.test(e.target.value) && go(e.target.value);
+  const all = (await loadDs('j_orders')).rows;
+  const S = (v) => String(v ?? '').trim();
+  const list = all.filter(o => !S(o.invoice_no) && S(o.booking_date).slice(0, 7) === mon)
+    .sort((a, c) => cmpv(S(a.booking_date), S(c.booking_date)) || cmpv(a.order_no, c.order_no));
+  const sum = (f) => list.reduce((a, o) => a + (Number(o[f]) || 0), 0);
+  const T = { pcs: sum('pcs'), total: sum('total'), paid: sum('paid') };
+  const m2 = (v) => (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const cv = tableCanvas({
+    band: label, head: 'ORDERS WITHOUT GENIX INVOICE',
+    cols: [['S.No', 56], ['Date', 110], ['Order No', 100], ['Name', 330, 'left', 1], ['Qty', 80], ['Amount', 130, 'right'], ['Paid', 130, 'right'], ['Balance', 130, 'right']],
+    rows: list.map((o, i) => [i + 1, S(o.booking_date).slice(0, 10).split('-').reverse().join('-'), o.order_no, S(o.customer_name), n0(o.pcs), m2(o.total), m2(o.paid), m2((Number(o.total) || 0) - (Number(o.paid) || 0))]),
+    total: ['', '', '', `TOTAL – ${list.length} order${list.length === 1 ? '' : 's'}`, n0(T.pcs), m2(T.total), m2(T.paid), m2(T.total - T.paid)],
+    note: 'Jameel orders of this month (booking date) that have no Genix invoice no.  An order leaves this list when its Genix invoice is made.'
+  });
+  cv.className = 'dimg';
+  $('#dr', b).innerHTML = `<div class="dwrap" id="dwr"></div>`;
+  sheetTools(b, cv, 'Orders without Genix invoice ' + label);
 }
 async function dailyTableView(b) {
   const today = riyadh().slice(0, 10);
