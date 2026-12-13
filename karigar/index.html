@@ -182,7 +182,7 @@ async function loadOrders() {   // customer name + delivery date from the shop d
       if (q && k >= 0) (m[String(v.OrderId)] = m[String(v.OrderId)] || [0, 0])[k] += q; }); } catch (e) { } });
     SEASON = m;
     const c = await getDocs(query(collection(db, 'jcut'), where('at', '>=', new Date(Date.now() - 150 * 864e5)))), k = {};
-    c.forEach(x => { const d = x.data(); k[x.id] = [Number(d.s) || 0, Number(d.w) || 0]; });
+    c.forEach(x => { const d = x.data(); k[x.id] = [Number(d.s) || 0, Number(d.w) || 0, d.at && d.at.toMillis ? d.at.toMillis() : 0]; });
     CUTSW = k;
     if (me.kinds.includes('STITCH')) {
       const t = await getDocs(query(collection(db, 'jsew'), where('at', '>=', new Date(Date.now() - 150 * 864e5)))), j = {};
@@ -194,9 +194,24 @@ async function loadOrders() {   // customer name + delivery date from the shop d
 }
 let SEASON = {}, CUTSW = {}, SEWSW = {}, doneMsg = '';   // SEWSW: summer / winter thobes tailors took (jsew/{order})
    // order → [summer, winter] thobes · what is cut of each (jcut/{order}) – cutting master and tailors
+// what is cut of each season, never more than JAMEEL's cut pieces (CUTDONE: with the transfers not taken yet):
+// a cutting deleted in JAMEEL takes its thobes off here too – and, once the record is 20 minutes old, off jcut/{order} itself
+let CUTDONE = {}; const CUTFIX = {};
+function cutOf(o) {
+  const id = String(o), c = CUTSW[id]; if (!c) return null;
+  const d = CUTDONE[id]; if (d == null) return c;
+  let s = c[0], w = c[1], ex = s + w - Math.max(0, Math.floor(d + 1e-6));
+  if (ex <= 0) return c;
+  while (ex-- > 0) { if (w > 0 && w >= s) w--; else if (s > 0) s--; else w = Math.max(0, w - 1); }
+  if (Date.now() - (c[2] || 0) > 20 * 60e3 && !CUTFIX[id]) {
+    CUTFIX[id] = 1;
+    setDoc(doc(db, 'jcut', id), { s, w, at: serverTimestamp() }).then(() => { CUTSW[id] = [s, w, Date.now()]; }).catch(() => { });
+  }
+  return [s, w, c[2]];
+}
 function seasonLine(o) {
   const v = (kind === 'CUT' || kind === 'STITCH') && SEASON[String(o)]; if (!v || !(v[0] + v[1])) return null;
-  const c = CUTSW[String(o)] || [0, 0], t = kind === 'STITCH' ? SEWSW[String(o)] || [0, 0] : [0, 0];
+  const c = cutOf(o) || [0, 0], t = kind === 'STITCH' ? SEWSW[String(o)] || [0, 0] : [0, 0];
   // cut ✂ x/y (✔ all cut); on the tailors' page also taken to stitch 🧵 x/y (✔ all taken)
   const pill = (cls, ic, ar, en, n, d, sw) => n ? el('span', { class: cls + ((kind === 'STITCH' ? sw : d) >= n ? ' dn' : ''), text: ic + ' ' + L(ar, en) + ' ' + n +
     (d ? ' · ✂ ' + Math.min(d, n) + '/' + n + (kind !== 'STITCH' && d >= n ? ' ✔' : '') : '') + (sw ? ' · 🧵 ' + Math.min(sw, n) + '/' + n + (sw >= n ? ' ✔' : '') : '') }) : null;
@@ -206,6 +221,8 @@ async function addCut(o, ns, nw) {   // after "Cutting done": how many summer / 
   if (!(ns + nw)) return;
   const id = String(o), ref = doc(db, 'jcut', id);
   let d = {}; try { const x = await getDoc(ref); if (x.exists()) d = x.data(); } catch (e) { }
+  // the record as it should be before this cutting (a cutting deleted in JAMEEL is not counted again)
+  if (d.s != null || d.w != null) { CUTSW[id] = [Number(d.s) || 0, Number(d.w) || 0, d.at && d.at.toMillis ? d.at.toMillis() : 0]; const c = cutOf(id); if (c) { d.s = c[0]; d.w = c[1]; } }
   const v = { s: Math.min(999, (Number(d.s) || 0) + ns), w: Math.min(999, (Number(d.w) || 0) + nw), at: serverTimestamp() };
   try { await setDoc(ref, v); CUTSW[id] = [v.s, v.w]; } catch (e) { }
 }
@@ -216,6 +233,7 @@ async function refresh(quiet) {
     const r = await kOpen(tok, kind);
     if (!r) return screen('🚫', L('هذا الرابط مغلق', 'This link is closed'), L('اطلب رابطاً جديداً من المحل.', 'Ask the shop for a new link.'));
     kind = r.kind; open = r.list; mine = r.mine; wait = r.wait || [];
+    for (const x of open) if (x.cutT > 0) CUTDONE[String(x.o)] = x.cut;
     if (found) found = open.find(x => x.o === found.o) || Object.assign({}, found, { avail: 0, left: 0 });
     const forMe = open.filter(x => x.avail > 0 && recent(x.o)).length;
     if (lastForMe >= 0 && forMe > lastForMe) chime();
@@ -357,6 +375,7 @@ function drawPast(main) {
 }
 function drawFound(main) {
   const a = found, due = dueOf(a.o), late = due && due < today();
+  if (a.cutT > 0) CUTDONE[String(a.o)] = a.cut;
   main.appendChild(el('button', { class: 'btn line sm', type: 'button', style: 'margin-bottom:10px', text: (LANG === 'en' ? '← ' : '→ ') + L('كل الطلبات', 'All orders'), onclick: () => { found = null; findMsg = ''; draw(); } }));
   const c = el('div', { class: 'job new' });
   c.appendChild(el('div', { class: 'top' }, [el('span', { class: 'num', style: 'font-size:20px', text: '#' + oNo(a.o) }), due ? el('span', { class: 'due' + (late ? ' late' : ''), text: L('التسليم: ', 'Due: ') + dmy(due) }) : null]));
@@ -379,7 +398,8 @@ function drawFound(main) {
   // cutting master, order with summer / winter thobes: how many of each he cut now (the pieces = both together)
   // tailor: which thobes he takes – summer or winter (what is cut of each, less what other tailors took; nothing cut known: the order's own)
   const SEW = kind === 'STITCH';
-  const SV = (kind === 'CUT' || SEW) && SEASON[String(a.o)], CV = CUTSW[String(a.o)] || [0, 0], TV = SEWSW[String(a.o)] || [0, 0];
+  if (a.cutT > 0) CUTDONE[String(a.o)] = a.cut;
+  const SV = (kind === 'CUT' || SEW) && SEASON[String(a.o)], CV = cutOf(a.o) || [0, 0], TV = SEWSW[String(a.o)] || [0, 0];
   const base = SEW ? (CUTSW[String(a.o)] ? CV : SV || [0, 0]) : null;
   const lS = !SV ? 0 : SEW ? Math.max(0, Math.min(SV[0], base[0]) - TV[0]) : Math.max(0, SV[0] - CV[0]);
   const lW = !SV ? 0 : SEW ? Math.max(0, Math.min(SV[1], base[1]) - TV[1]) : Math.max(0, SV[1] - CV[1]);
