@@ -524,7 +524,8 @@ async function summary() {
   const linked = new Set();
   io.rows.forEach(o => { const v = iv(o.GenixInvNo); if (v && v !== '0') linked.add(v); });
   jo.rows.forEach(o => { const v = iv(o.invoice_no); if (v && v !== '0') linked.add(v); });
-  const gOnly = gt.filter(v => !linked.has(iv(v.id)));
+  const gone = replacedGenix(gi.rows, jo.rows, iv);
+  const gOnly = gt.filter(v => !linked.has(iv(v.id)) && !gone.has(iv(v.id)));
   const bd = {}; jo.rows.forEach(o => bd[o.order_no] = o.booking_date || '');
   const dl = pt.filter(p => (bd[p.order_no] || F) < F); const dueList = () => dl;
   const meta = [];
@@ -697,6 +698,24 @@ async function jameelView() {
   if (cur === 'payments') return listView(b, 'j_payments', p => `<div class="no">${H(p.order_no)}</div><div class="main"><div class="t">${H(p.kind)} · ${H(p.method)}</div><div class="s">${H(p.date)} · ${H(p.created_by)}</div></div><div class="r">${money(p.amount)}</div>`, { open: p => jOrderByNo(p.order_no) });
   if (cur === 'alts') return listView(b, 'j_alts', a => `<div class="no">${H(a.alt_no)}</div><div class="main"><div class="t ar">${H(a.customer_name)}</div><div class="s">${H(a.details)}</div></div><div class="r"><span class="pill">${H(a.status)}</span><div class="muted" style="font-size:12px">${H(a.ready_date)}</div></div>`, { open: a => openDetail('Alteration ' + a.alt_no, async (d) => d.innerHTML = `<div class="card">${kv(a)}</div>`) });
 }
+// Genix invoices replaced by a newer one: an order's invoice was returned in Genix and made again (the order now has the new number).
+// The old one has no order any more – it is not a sale of its own. Same Genix customer (with a mobile no.), older number,
+// made between the order's booking day and the new invoice's day.
+function replacedGenix(gRows, jRows, iv) {
+  const S = (v) => String(v ?? '').trim(), byId = {}, out = new Set();
+  gRows.forEach(v => { const k = iv(v.id); if (k && (!byId[k] || Number(v.proc_id) > Number(byId[k].proc_id))) byId[k] = v; });
+  const mine = {};   // customer → [{ y: new invoice no., from: booking day, to: the new invoice's day }]
+  jRows.forEach(o => {
+    const y = iv(o.invoice_no), g = y && byId[y]; if (!g || !S(g.cust_id) || !S(g.mobile)) return;
+    (mine[S(g.cust_id)] = mine[S(g.cust_id)] || []).push({ y: Number(y), from: S(o.booking_date).slice(0, 10), to: S(g.date).slice(0, 10) });
+  });
+  gRows.forEach(v => {
+    const l = mine[S(v.cust_id)]; if (!l || !S(v.mobile)) return;
+    const n = Number(iv(v.id)), d = S(v.date).slice(0, 10);
+    if (l.some(x => n < x.y && d >= x.from && d <= x.to)) out.add(iv(v.id));
+  });
+  return out;
+}
 // ---------------------------------------------------------------- JAMEEL daily sheet (TailorShop → Daily report: the same rows, columns, totals and picture)
 const dailyOverlay = { add: new Set(), clear: new Set() };   // removed / put back here, until the shop PC's copy shows it
 async function dailySheet(day) {
@@ -730,7 +749,8 @@ async function dailySheet(day) {
   const linked = new Set();
   io.rows.forEach(o => { const v = iv(o.GenixInvNo); if (v && v !== '0') linked.add(v); });
   jo.rows.forEach(o => { const v = iv(o.invoice_no); if (v && v !== '0') linked.add(v); });
-  const gOnly = gi.rows.filter(v => S(v.date).slice(0, 10) === day && !linked.has(iv(v.id))).sort((a, b) => N(a.id) - N(b.id));
+  const gone = replacedGenix(gi.rows, jo.rows.filter(o => !hid.has('O:' + o.order_no)), iv);
+  const gOnly = gi.rows.filter(v => S(v.date).slice(0, 10) === day && !linked.has(iv(v.id)) && !gone.has(iv(v.id))).sort((a, b) => N(a.id) - N(b.id));
   const gPay = [];
   for (const v of gOnly) {
     const paidG = N(v.paid_all), net = Math.min(paidG, N(v.network_part)), cash = Math.max(0, paidG - net);
