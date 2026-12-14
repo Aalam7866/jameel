@@ -225,6 +225,13 @@ function fitLine(o) {
   const st = yes(f.done) ? ' · ✔ ' + L('جاهزة', 'ready') : yes(f.cut) ? ' · ✂ ' + L('مقصوصة', 'cut') : '';
   return el('div', { class: 'fitl' + (late ? ' late' : '') }, [el('span', { text: '🧵 ' + L('بروفة', 'Fitting') + ' ' + q + ' ' + L('قطعة', 'pc') + (d ? ' · 📅 ' + dmy(d) : '') + st })]);
 }
+// the date an order is ranked by: its fitting date while the fitting piece is not ready yet, then its delivery date again
+function rankDate(o) {
+  const due = dueOf(o) || '9999', f = FIT[String(o)]; if (!f) return due;
+  const yes = (v) => !!String(v ?? '').trim() && String(v) !== '0';
+  const d = d10(f.date);
+  return d && !yes(f.done) && !yes(f.checked) && !yes(f.delivered) && d < due ? d : due;
+}
 function seasonLine(o) {
   const v = (kind === 'CUT' || kind === 'STITCH') && SEASON[String(o)]; if (!v || !(v[0] + v[1])) return null;
   const c = cutOf(o) || [0, 0], t = kind === 'STITCH' ? SEWSW[String(o)] || [0, 0] : [0, 0];
@@ -497,7 +504,7 @@ function drawWait(main) {
 function drawMine(main) {
   if (!mine.length) return;
   const box = el('div', { class: 'card mine' }, [el('h3', null, [L('عملي الجاري', 'My work in progress'), el('span', { class: 'n', text: String(mine.length) })])]);
-  mine.slice().sort((x, y) => (dueOf(x.o) || '9999').localeCompare(dueOf(y.o) || '9999')).forEach(w => {
+  mine.slice().sort((x, y) => rankDate(x.o).localeCompare(rankDate(y.o))).forEach(w => {
     const due = dueOf(w.o), late = due && due < today(), n = w.q + (w.fit ? 1 : 0), m = el('p', { class: 'msg' });
     box.appendChild(el('div', { class: 'g' }, [el('div', { class: 'top' }, [el('span', { class: 'num', text: '#' + w.o }), due ? el('span', { class: 'due' + (late ? ' late' : ''), text: dmy(due) }) : null]),
       seasonLine(w.o), fitLine(w.o), w.ss || w.sw ? el('div', { class: 'swl' }, [el('span', { class: 'small', style: 'font-weight:700;align-self:center', text: '🧵 ' + L('عملي:', 'Mine:') }),
@@ -521,7 +528,7 @@ function drawMine(main) {
 }
 function drawOpen(main) {
   const td = today();
-  const all = open.filter(x => recent(x.o)).sort((x, y) => (dueOf(x.o) || '9999').localeCompare(dueOf(y.o) || '9999') || prioOf(x.o) - prioOf(y.o) || x.o - y.o);
+  const all = open.filter(x => recent(x.o)).sort((x, y) => rankDate(x.o).localeCompare(rankDate(y.o)) || prioOf(x.o) - prioOf(y.o) || x.o - y.o);
   const todo = all.filter(x => x.avail > 0);
   const seg = (k, t) => el('button', { type: 'button', class: 'btn sm ' + (olist === k ? 'acc' : 'line'), text: t, onclick: () => { olist = k; draw(); } });
   main.appendChild(el('div', { class: 'row', style: 'justify-content:space-between;margin:4px 0 10px' }, [
