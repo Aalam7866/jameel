@@ -80,6 +80,7 @@ button.job{cursor:pointer}button.job:hover{border-color:#c9c8cf}
 .job.late{border-inline-start-color:var(--bad)}.job.new{border-inline-start-color:#b88a3e;box-shadow:0 2px 10px rgba(31,42,58,.08)}.job.ded{border-inline-start-color:var(--bad)}
 .due{font-weight:700}.due.late{color:var(--bad)}
 .prog{font-size:13px;font-weight:700;margin-top:4px}
+.fitl{margin-top:6px}.fitl span{display:inline-block;font-size:14px;font-weight:800;padding:3px 10px;border-radius:99px;background:#efe7f7;color:#5b2d82;font-variant-numeric:tabular-nums}.fitl.late span{background:#fde2e2;color:var(--bad)}
 .swl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.swl span{display:inline-block;font-size:14px;font-weight:800;padding:3px 10px;border-radius:99px;font-variant-numeric:tabular-nums}.swl .s{background:#fff4d6;color:#8a5a00}.swl .w{background:#e3edfb;color:#1f4f8f}.swl .dn{outline:2px solid var(--ok)}
 .sstep{display:flex;align-items:center;gap:10px;margin:4px 0;padding:6px 10px;border-radius:10px}.sstep.s{background:#fff8e6}.sstep.w{background:#eef4fd}.sstep .t{min-width:96px;font-weight:800}.sstep.s .t{color:#8a5a00}.sstep.w .t{color:#1f4f8f}
 .okmsg{background:#e3f4ea;color:var(--ok);border-radius:10px;padding:10px 12px;font-weight:800;margin:8px 0 0}
@@ -190,9 +191,15 @@ async function loadOrders() {   // customer name + delivery date from the shop d
       SEWSW = j;
     }
   } catch (e) { }
+  // fitting pieces (بروفة): how many and the fitting date (JAMEEL, as the admin page shows them)
+  try {
+    const s = await getDocs(collection(db, 'ds', 'j_fit', 'c')), m = {};
+    s.forEach(x => { try { JSON.parse(x.data().v).forEach(f => { m[String(f.order_no)] = f; }); } catch (e) { } });
+    FIT = m;
+  } catch (e) { }
   try { const p = await getDoc(doc(db, 'sys', 'prio')); const o = p.exists() ? String(p.data().o || '') : ''; PRIO = {}; o.split(',').forEach((k, i) => { if (k) PRIO[k] = i; }); } catch (e) { }
 }
-let SEASON = {}, CUTSW = {}, SEWSW = {}, doneMsg = '';   // SEWSW: summer / winter thobes tailors took (jsew/{order})
+let SEASON = {}, CUTSW = {}, SEWSW = {}, FIT = {}, doneMsg = '';   // SEWSW: summer / winter thobes tailors took (jsew/{order})
    // order → [summer, winter] thobes · what is cut of each (jcut/{order}) – cutting master and tailors
 // what is cut of each season, never more than JAMEEL's cut pieces (CUTDONE: with the transfers not taken yet):
 // a cutting deleted in JAMEEL takes its thobes off here too – and, once the record is 20 minutes old, off jcut/{order} itself
@@ -208,6 +215,15 @@ function cutOf(o) {
     setDoc(doc(db, 'jcut', id), { s, w, at: serverTimestamp() }).then(() => { CUTSW[id] = [s, w, Date.now()]; }).catch(() => { });
   }
   return [s, w, c[2]];
+}
+// the order's fitting piece: pieces and fitting date, until the customer has tried it (checked) or it is delivered
+function fitLine(o) {
+  const f = FIT[String(o)]; if (!f) return null;
+  const yes = (v) => !!String(v ?? '').trim() && String(v) !== '0';
+  if (yes(f.checked) || yes(f.delivered)) return null;
+  const q = Number(f.qty) || 1, d = d10(f.date), late = d && d < today() && !yes(f.done);
+  const st = yes(f.done) ? ' · ✔ ' + L('جاهزة', 'ready') : yes(f.cut) ? ' · ✂ ' + L('مقصوصة', 'cut') : '';
+  return el('div', { class: 'fitl' + (late ? ' late' : '') }, [el('span', { text: '🧵 ' + L('بروفة', 'Fitting') + ' ' + q + ' ' + L('قطعة', 'pc') + (d ? ' · 📅 ' + dmy(d) : '') + st })]);
 }
 function seasonLine(o) {
   const v = (kind === 'CUT' || kind === 'STITCH') && SEASON[String(o)]; if (!v || !(v[0] + v[1])) return null;
@@ -381,6 +397,7 @@ function drawFound(main) {
   c.appendChild(el('div', { class: 'top' }, [el('span', { class: 'num', style: 'font-size:20px', text: '#' + oNo(a.o) }), due ? el('span', { class: 'due' + (late ? ' late' : ''), text: L('التسليم: ', 'Due: ') + dmy(due) }) : null]));
   const info = orderLine(a.o); if (info) c.appendChild(el('div', { style: 'margin-top:4px;font-weight:600', text: info }));
   const sl = seasonLine(a.o); if (sl) c.appendChild(sl);
+  const fl = fitLine(a.o); if (fl) c.appendChild(fl);
   c.appendChild(el('div', { style: 'margin-top:6px', text: kName(kind) + ' · ' + L('المتبقي ', 'left ') + a.left + '/' + a.total }));
   c.appendChild(progress(a));
   const msg = el('p', { class: 'msg' });
@@ -483,7 +500,7 @@ function drawMine(main) {
   mine.slice().sort((x, y) => (dueOf(x.o) || '9999').localeCompare(dueOf(y.o) || '9999')).forEach(w => {
     const due = dueOf(w.o), late = due && due < today(), n = w.q + (w.fit ? 1 : 0), m = el('p', { class: 'msg' });
     box.appendChild(el('div', { class: 'g' }, [el('div', { class: 'top' }, [el('span', { class: 'num', text: '#' + w.o }), due ? el('span', { class: 'due' + (late ? ' late' : ''), text: dmy(due) }) : null]),
-      seasonLine(w.o), w.ss || w.sw ? el('div', { class: 'swl' }, [el('span', { class: 'small', style: 'font-weight:700;align-self:center', text: '🧵 ' + L('عملي:', 'Mine:') }),
+      seasonLine(w.o), fitLine(w.o), w.ss || w.sw ? el('div', { class: 'swl' }, [el('span', { class: 'small', style: 'font-weight:700;align-self:center', text: '🧵 ' + L('عملي:', 'Mine:') }),
         w.ss ? el('span', { class: 's dn', text: '☀️ ' + L('صيفي', 'Summer') + ' ' + w.ss }) : null, w.sw ? el('span', { class: 'w dn', text: '❄️ ' + L('شتوي', 'Winter') + ' ' + w.sw }) : null]) : null,
       el('div', { style: 'font-weight:600;margin-top:4px', text: [orderLine(w.o), (w.half ? '½' : n) + ' ' + L('قطعة', 'pcs') + (w.half ? ' 🤝' : '') + (w.fit ? ' (' + L('مع البروفة', 'with fitting') + ')' : ''), rate(w.kind) ? sar(rate(w.kind) * n) : ''].filter(Boolean).join(' · ') }),
       el('div', { class: 'row', style: 'margin-top:8px' }, [
@@ -517,7 +534,7 @@ function drawOpen(main) {
     main.appendChild(el('button', { type: 'button', class: 'job' + (late ? ' late' : ''), onclick: () => { found = a; findMsg = ''; draw(); scrollTo(0, 0); } }, [
       el('div', { class: 'top' }, [el('span', { class: 'num', style: 'font-size:17px', text: '#' + oNo(a.o) }), el('span', { class: 'st ' + (a.avail ? '' : 'blue'), text: a.avail ? a.avail + ' ' + L('قطعة لك', 'pcs for you') : (a.wip ? '🔄 ' + L('قيد العمل', 'in work') : L('بالانتظار', 'waiting')) })]),
       due ? el('div', { class: 'due' + (late ? ' late' : ''), style: 'margin-top:4px', text: L('التسليم: ', 'Due: ') + dmy(due) + (late ? ' (' + L('متأخر', 'late') + ')' : '') }) : null,
-      info ? el('div', { class: 'small', style: 'margin-top:2px', text: info }) : null, seasonLine(a.o), progress(a)]));
+      info ? el('div', { class: 'small', style: 'margin-top:2px', text: info }) : null, seasonLine(a.o), fitLine(a.o), progress(a)]));
   });
 }
 function filterBar(main) {
