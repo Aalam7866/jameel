@@ -225,12 +225,13 @@ function fitLine(o) {
   const st = yes(f.done) ? ' · ✔ ' + L('جاهزة', 'ready') : yes(f.cut) ? ' · ✂ ' + L('مقصوصة', 'cut') : '';
   return el('div', { class: 'fitl' + (late ? ' late' : '') }, [el('span', { text: '🧵 ' + L('بروفة', 'Fitting') + ' ' + q + ' ' + L('قطعة', 'pc') + (d ? ' · 📅 ' + dmy(d) : '') + st })]);
 }
-// the date an order is ranked by: its fitting date while the fitting piece is not ready yet, then its delivery date again
+// the date an order is ranked by: its fitting date while this worker still has the fitting piece to do
+// (cutting: until the fitting piece is cut; the others: until it is ready), then its delivery date again
 function rankDate(o) {
   const due = dueOf(o) || '9999', f = FIT[String(o)]; if (!f) return due;
   const yes = (v) => !!String(v ?? '').trim() && String(v) !== '0';
-  const d = d10(f.date);
-  return d && !yes(f.done) && !yes(f.checked) && !yes(f.delivered) && d < due ? d : due;
+  const d = d10(f.date), over = kind === 'CUT' ? yes(f.cut) : yes(f.done);
+  return d && !over && !yes(f.checked) && !yes(f.delivered) && d < due ? d : due;
 }
 function seasonLine(o) {
   const v = (kind === 'CUT' || kind === 'STITCH') && SEASON[String(o)]; if (!v || !(v[0] + v[1])) return null;
