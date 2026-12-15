@@ -162,6 +162,14 @@ async function loadDs(name) {
   let all = [];
   parts.forEach(x => { try { all = all.concat(JSON.parse(x.data().v)); } catch (e) { } });
   if (name === 'j_orders') for (const r of all) if (!String(r.invoice_no ?? '').trim()) r.unpaid = 0;
+  // the shop's day runs past midnight: a payment taken between 00:00 and 05:00 belongs to the day before (from 15 Dec 2026;
+  // a down payment stays with its order's day)
+  if (name === 'j_payments') for (const r of all) {
+    const c = String(r.created || ''), d = String(r.date || '').slice(0, 10);
+    if (c >= '2026-12-15' && c.slice(0, 10) === d && c.slice(11, 13) < '05' && /^\d\d$/.test(c.slice(11, 13)) && String(r.kind || '').toUpperCase() !== 'DOWN') {
+      const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - 1); r.date = t.toISOString().slice(0, 10);
+    }
+  }
   for (const r of all) Object.defineProperty(r, '_s', { value: Object.values(r).map(v => String(v ?? '')).join(' ').toLowerCase() });
   return (DSC[name] = { at: Date.now(), rows: all, meta: meta.exists() ? meta.data() : {} });
 }
