@@ -1060,7 +1060,9 @@
         $('pinBox').style.display = 'none'; $('app').style.display = '';
         show(r);
         showState();
-        if (!timer) { timer = setInterval(poll, 20000); loadOrders(); setInterval(loadOrders, 60000); }
+        // only while the page is on the screen (a hidden page does not download anything); back on the screen: fresh at once
+        if (!timer) { timer = setInterval(function () { if (!document.hidden) poll(); }, 20000); loadOrders(); setInterval(function () { if (!document.hidden) loadOrders(); }, 60000);
+          document.addEventListener('visibilitychange', function () { if (!document.hidden) { poll(); loadOrders(); } }); }
       }).withFailureHandler(function (e) { $('state').textContent = 'خطأ – ' + (e && e.message || e); }).aFeed(KEY, PIN);
     }
     function poll() {
@@ -2576,7 +2578,7 @@
     var SHOP_HASH = { 5: 'home', 6: 'jameel', 7: 'inv', 8: 'genix', 9: 'more', 10: 'neworder' };
     function shopTab(n) {
       var f = $('shopFrame'), h = SHOP_HASH[n] || 'home';
-      if (!f.getAttribute('src')) f.setAttribute('src', '/app/?embed=1&v=33#' + h);
+      if (!f.getAttribute('src')) f.setAttribute('src', '/app/?embed=1&v=34#' + h);
       else try { f.contentWindow.location.hash = h + '-' + Date.now(); } catch (x) { }
       setTimeout(function () { $('p5').scrollIntoView({ block: 'start' }); }, 50);
     }

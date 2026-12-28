@@ -135,7 +135,7 @@ a{color:var(--acc)}
 <body>
 <div id="app"></div>
 <script type="module">
-import { db, auth, riyadh, sha256 } from '../js/fb.js?v=1';
+import { db, auth, riyadh, sha256, dsCached } from '../js/fb.js?v=2';
 import { doc, getDoc, getDocs, setDoc, collection, query, where, orderBy, limit, addDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 const OWNER = 'owner@saudithobe.best';
@@ -158,9 +158,10 @@ const DSC = {};
 async function loadDs(name) {
   const c = DSC[name];
   if (c && Date.now() - c.at < 60000) return c;
-  const [parts, meta] = await Promise.all([getDocs(collection(db, 'ds', name, 'c')), getDoc(doc(db, 'ds', name))]);
-  let all = [];
-  parts.forEach(x => { try { all = all.concat(JSON.parse(x.data().v)); } catch (e) { } });
+  // one small read when nothing changed: the rows come from the phone (fb.js dsCached) and are worked on only once
+  const d = await dsCached(name, 0);
+  if (c && c.src === d.rows) { c.at = Date.now(); c.meta = d.meta || {}; return c; }
+  const all = d.rows.map(r => ({ ...r })), meta = { exists: () => true, data: () => d.meta || {} };
   if (name === 'j_orders') for (const r of all) if (!String(r.invoice_no ?? '').trim()) r.unpaid = 0;
   // the shop's day runs past midnight: a payment taken between 00:00 and 05:00 belongs to the day before (from 15 Dec 2026;
   // a down payment stays with its order's day)
@@ -171,7 +172,7 @@ async function loadDs(name) {
     }
   }
   for (const r of all) Object.defineProperty(r, '_s', { value: Object.values(r).map(v => String(v ?? '')).join(' ').toLowerCase() });
-  return (DSC[name] = { at: Date.now(), rows: all, meta: meta.exists() ? meta.data() : {} });
+  return (DSC[name] = { at: Date.now(), rows: all, meta: meta.exists() ? meta.data() : {}, src: d.rows });
 }
 function cmpv(a, b) {
   const x = Number(a), y = Number(b);

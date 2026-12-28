@@ -1,7 +1,7 @@
 // The "server" of JAMEEL's online pages, now on Firebase (was Code.gs on Google Apps Script).
 // Same functions, same answers – Page.html / Order.html / Admin.html work unchanged.
 // The shop PC (ShopSync) puts the data here and collects what the pages write.
-import { db, sha256, riyadh, workDay } from './fb.js';
+import { db, sha256, riyadh, workDay, dsCached } from './fb.js';
 import {
   doc, getDoc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, writeBatch, addDoc, updateDoc, serverTimestamp, runTransaction,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
@@ -809,10 +809,8 @@ async function seasonMap(rows) {
   } catch (e) { }
   return m;
 }
-async function dsRows(name) {
-  const s = await getDocs(collection(db, 'ds', name, 'c'));
-  let all = []; s.forEach(x => { try { all = all.concat(JSON.parse(x.data().v)); } catch (e) { } });
-  return all;
+async function dsRows(name) {   // downloaded again only when the shop PC changed the set (fb.js dsCached) – do not change the rows
+  return (await dsCached(name)).rows;
 }
 // TailorShop's employees (the shop PC sends them): every worker link must belong to one of them
 async function shopEmp(v) {

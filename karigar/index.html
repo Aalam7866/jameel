@@ -102,8 +102,8 @@ label.chk input{width:22px;height:22px;accent-color:var(--acc)}
 <div id="app"><p class="empty">…</p></div>
 <script type="module">
 // JAMEEL AL HINDAM worker app: /karigar/?k=TOKEN (link made in Admin → Workers). Cutting → Stitching → Hinge / Embroidery.
-import { kVars, kOpen, kStart, kDone, kFinish, kGiveBack, kWork, kPast, kDateFix, kReturn, PAST_KINDS } from '/js/jameel.js?v=53';
-import { db, workDay } from '/js/fb.js';
+import { kVars, kOpen, kStart, kDone, kFinish, kGiveBack, kWork, kPast, kDateFix, kReturn, PAST_KINDS } from '/js/jameel.js?v=54';
+import { db, workDay, dsCached } from '/js/fb.js';
 import { getDocs, getDoc, setDoc, doc, collection, query, where, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const app = document.getElementById('app');
@@ -172,15 +172,14 @@ function screen(icon, title, text) {
 // ---- data
 async function loadOrders() {   // customer name + delivery date from the shop data (ShopSync)
   try {
-    const s = await getDocs(collection(db, 'ds', 'j_orders', 'c'));
-    const m = {}; s.forEach(x => { try { JSON.parse(x.data().v).forEach(o => { m[String(o.order_no)] = o; }); } catch (e) { } });
+    const m = {}; (await dsCached('j_orders')).rows.forEach(o => { m[String(o.order_no)] = o; });
     orders = m;
   } catch (e) { }
   // cutting master: summer / winter thobes of each order (صيفي / شتوي of its fabric lines in InvProject – ShopSync data set i_osrv)
   if (me && (me.kinds.includes('CUT') || me.kinds.includes('STITCH'))) try {
-    const s = await getDocs(collection(db, 'ds', 'i_osrv', 'c')), m = {};
-    s.forEach(x => { try { JSON.parse(x.data().v).forEach(v => { const q = Number(v.qty) || 0, n = String(v.season ?? v.name ?? ''), k = /صيف|summer/i.test(n) ? 0 : /شت|winter/i.test(n) ? 1 : -1;
-      if (q && k >= 0) (m[String(v.OrderId)] = m[String(v.OrderId)] || [0, 0])[k] += q; }); } catch (e) { } });
+    const m = {};
+    (await dsCached('i_osrv')).rows.forEach(v => { const q = Number(v.qty) || 0, n = String(v.season ?? v.name ?? ''), k = /صيف|summer/i.test(n) ? 0 : /شت|winter/i.test(n) ? 1 : -1;
+      if (q && k >= 0) (m[String(v.OrderId)] = m[String(v.OrderId)] || [0, 0])[k] += q; });
     SEASON = m;
     const c = await getDocs(query(collection(db, 'jcut'), where('at', '>=', new Date(Date.now() - 150 * 864e5)))), k = {};
     c.forEach(x => { const d = x.data(); k[x.id] = [Number(d.s) || 0, Number(d.w) || 0, d.at && d.at.toMillis ? d.at.toMillis() : 0]; });
@@ -193,8 +192,7 @@ async function loadOrders() {   // customer name + delivery date from the shop d
   } catch (e) { }
   // fitting pieces (بروفة): how many and the fitting date (JAMEEL, as the admin page shows them)
   try {
-    const s = await getDocs(collection(db, 'ds', 'j_fit', 'c')), m = {};
-    s.forEach(x => { try { JSON.parse(x.data().v).forEach(f => { m[String(f.order_no)] = f; }); } catch (e) { } });
+    const m = {}; (await dsCached('j_fit')).rows.forEach(f => { m[String(f.order_no)] = f; });
     FIT = m;
   } catch (e) { }
   try { const p = await getDoc(doc(db, 'sys', 'prio')); const o = p.exists() ? String(p.data().o || '') : ''; PRIO = {}; o.split(',').forEach((k, i) => { if (k) PRIO[k] = i; }); } catch (e) { }
